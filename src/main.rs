@@ -2,7 +2,8 @@
 //! valplayer: собственный интерфейс поверх music.youtube.com.
 //! Скрытое окно с сайтом даёт вход, список лайков и звук, а видимое окно рисует плеер.
 mod discord;
-mod system;
+mod setup;
+mod update;
 #[cfg(windows)]
 mod audio;
 
@@ -28,6 +29,8 @@ const ENGINE_JS: &str = include_str!("../assets/engine.js");
 const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 enum Ev {
+    Update(Value),
+    Quit,
     Ui(String),
     Engine(String),
     Hotkey(u32),
@@ -102,6 +105,7 @@ struct App {
     engine_window: Window,
     dir: PathBuf,
     synced: Cell<bool>,
+    updater: tao::event_loop::EventLoopProxy<Ev>,
 }
 
 impl App {
@@ -230,9 +234,9 @@ impl App {
             }
             "autostart" => {
                 if let Some(on) = m["on"].as_bool() {
-                    system::set_autostart(on);
+                    setup::set_autostart(on);
                 }
-                self.to_ui(&json!({"t": "autostart", "on": system::autostart(), "supported": cfg!(windows)}));
+                self.to_ui(&json!({"t": "autostart", "on": setup::autostart(), "supported": cfg!(windows)}));
             }
             "sync" => self.to_engine("library()"),
             "playlists" => self.to_engine("playlists()"),
@@ -240,6 +244,7 @@ impl App {
             "wave" => self.to_engine(&format!("wave({},{})", m["seeds"], m["seq"].as_u64().unwrap_or(0))),
             "play" => self.to_engine(&format!("play({})", json!(m["id"].as_str().unwrap_or("")))),
             "eq" => self.to_engine(&format!("eq({})", m["v"])),
+            "update" => update::apply(self.updater.clone()),
             "pause" => self.to_engine("pause()"),
             "resume" => self.to_engine("resume()"),
             "seek" => self.to_engine(&format!("seek({})", m["v"].as_f64().unwrap_or(0.0))),
@@ -289,9 +294,19 @@ impl App {
 }
 
 fn main() {
+    // Тот же exe служит установщиком, если в имени есть «setup».
+    let remove = std::env::args().any(|a| a == "--uninstall");
+    let is_setup = std::env::current_exe().ok().and_then(|p| p.file_stem().map(|n| n.to_string_lossy().to_lowercase().contains("setup"))).unwrap_or(false);
+    if remove || is_setup {
+        return setup::run(remove);
+    }
+    // После обновления ждём, пока старый процесс закроется и отпустит клавиши.
+    if std::env::args().any(|a| a == "--updated") {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
     // Старые записи автозапуска были без --autostart: переписываем.
-    if system::autostart() {
-        system::set_autostart(true);
+    if setup::autostart() {
+        setup::set_autostart(true);
     }
     let event_loop = EventLoopBuilder::<Ev>::with_user_event().build();
     let dir = data_dir();
@@ -312,7 +327,7 @@ fn main() {
     let window = builder
         .build(&event_loop)
         .expect("не удалось создать окно");
-    system::round_corners(&window);
+    setup::round_corners(&window);
     let engine_window = WindowBuilder::new()
         .with_title("valplayer: вход в Google")
         .with_inner_size(tao::dpi::LogicalSize::new(520.0, 740.0))
@@ -385,7 +400,9 @@ fn main() {
     let discord = discord::spawn(move |status| {
         let _ = proxy.send_event(Ev::Discord(status));
     });
-    let app = App { hotkeys, binds: RefCell::new(Vec::new()), discord, window, ui, engine, engine_window, dir, synced: Cell::new(false) };
+    update::watch(event_loop.create_proxy());
+    let updater = event_loop.create_proxy();
+    let app = App { updater, hotkeys, binds: RefCell::new(Vec::new()), discord, window, ui, engine, engine_window, dir, synced: Cell::new(false) };
     event_loop.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
@@ -404,6 +421,8 @@ fn main() {
                 }
             }
             Event::UserEvent(Ev::Engine(text)) => app.on_engine(&text),
+            Event::UserEvent(Ev::Update(msg)) => app.to_ui(&msg),
+            Event::UserEvent(Ev::Quit) => *flow = ControlFlow::Exit,
             Event::UserEvent(Ev::SiteOpened) => app.engine_window.set_visible(false),
             Event::UserEvent(Ev::Hotkey(id)) => app.on_hotkey(id),
             Event::UserEvent(Ev::Discord(msg)) => app.to_ui(&json!({"t": "discord", "msg": msg})),

@@ -1176,6 +1176,16 @@ window.__valUi = m => {
     case 'playlists': paintPlaylists(m.items); if (m.error) toast('Плейлисты не загрузились: ' + m.error); break;
     case 'wave': onWave(m); break;
     case 'session': restore_(m); break;
+    case 'update': {
+      if (m.failed) { toast('Не удалось обновить. Скачайте новую версию с GitHub'); break; }
+      const box = $('#undo'), text = document.createElement('span'), yes = document.createElement('button'), no = document.createElement('button');
+      text.className = 'tx'; text.textContent = 'Вышла версия ' + m.version;
+      yes.className = 'pill red'; yes.textContent = 'Обновить';
+      no.className = 'pill'; no.textContent = 'Позже';
+      no.onclick = () => box.classList.remove('on');
+      yes.onclick = () => { saveSession(); ipc({ t: 'update' }); box.classList.remove('on'); toast('Скачиваю обновление…'); };
+      clearTimeout(undoTimer); box.replaceChildren(text, yes, no); box.classList.add('on'); break;
+    }
     case 'released': if (m.text) dates.set(m.id, m.text); if (cur && cur.id === m.id) paintArtist(); break;
     case 'done': { const f = waiting.get(m.req); waiting.delete(m.req); if (!m.ok) toast('Не получилось: ' + m.error); else if (f) f(); break; }
     case 'progress': syncing = true; if (tab === 'likes') $('#count').textContent = 'Загружаю лайки… ' + m.n; $('#sync').classList.add('spin'); showEmpty(); break;

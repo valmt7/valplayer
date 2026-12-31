@@ -1,0 +1,72 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{height:100vh;overflow:hidden;background:#050102;color:#f6ecec;font:14px/1.4 "Segoe UI",system-ui,sans-serif;user-select:none;display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 40px 32px}
+i.b{position:fixed;width:520px;height:420px;left:-40px;top:-250px;border-radius:42% 58% 55% 45%;background:#e5112b;filter:blur(70px);opacity:.55;animation:r 12s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+body>*:not(i){position:relative}
+header{position:fixed;inset:0 0 auto;height:44px}
+#x{position:fixed;right:0;top:0;width:44px;height:34px;background:none;border:0;color:#f6ecec;font-size:15px;cursor:pointer}#x:hover{background:#e5112b}
+.logo{width:104px;height:104px;margin-top:64px;border-radius:28px;background:#e5112b;display:grid;place-items:center;box-shadow:0 24px 60px -12px #e5112b}
+.logo svg{width:50px;fill:#fff}
+h1{font-size:30px;margin-top:22px;letter-spacing:-.03em}h1 b{color:#e5112b}
+p{color:#b79da1;margin-top:6px;min-height:40px}
+#opts{width:100%;margin-top:14px}
+label{display:flex;justify-content:space-between;align-items:center;padding:11px 14px;margin-top:6px;border-radius:12px;background:rgba(255,255,255,.06);cursor:pointer}
+input{appearance:none;width:38px;height:22px;border-radius:22px;background:#4a3035 radial-gradient(circle 8px at 11px 11px,#fff 98%,transparent);cursor:pointer}
+input:checked{background:#e5112b radial-gradient(circle 8px at 27px 11px,#fff 98%,transparent)}
+#go{margin-top:auto;width:100%;height:48px;border:0;border-radius:48px;background:#e5112b;color:#fff;font:700 16px "Segoe UI",system-ui;cursor:pointer}
+#go:hover{background:#ff3b4e}#go:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#go:disabled{background:linear-gradient(90deg,#5a0b16,#e5112b,#5a0b16);background-size:200%;animation:s 1.2s linear infinite}
+@keyframes s{to{background-position:-200% 0}}
+[hidden]{display:none!important}
+.logo{transition:background .4s}
+body>.logo,h1,p,#opts label,#go{animation:in .6s cubic-bezier(.2,.8,.2,1) backwards}
+h1{animation-delay:.08s}p{animation-delay:.14s}#opts label:nth-child(1){animation-delay:.2s}#opts label:nth-child(2){animation-delay:.27s}#opts label:nth-child(3){animation-delay:.34s}#go{animation-delay:.4s}
+@keyframes in{from{opacity:0;transform:translateY(18px)}}
+input{transition:background .3s}#go{transition:transform .2s cubic-bezier(.34,1.56,.64,1)}#go:active{transform:scale(.95)}
+.logo::before,.logo::after{content:"";position:absolute;inset:0;border-radius:28px;border:2px solid #ff3b4e;opacity:0;pointer-events:none}
+.busy .logo{animation:beat 1s ease-in-out infinite}.busy .logo::before,.busy .logo::after{animation:wave 1.6s ease-out infinite}.busy .logo::after{animation-delay:.8s}
+.busy i.b{animation-duration:3s}
+@keyframes beat{50%{transform:scale(1.09)}}@keyframes wave{from{opacity:.9}to{opacity:0;transform:scale(1.9)}}
+.ok .logo{animation:pop .6s cubic-bezier(.34,1.56,.64,1)}@keyframes pop{from{transform:scale(.4) rotate(-30deg)}}
+#prog{width:100%;margin-top:40px}#rail{height:8px;border-radius:8px;background:rgba(255,255,255,.1);overflow:hidden}
+#bar{height:100%;width:0;border-radius:8px;background:linear-gradient(90deg,#e5112b,#ff8a5a,#e5112b);background-size:200%;animation:s 1.2s linear infinite;transition:width .5s}
+#pct{display:block;margin-top:10px;font-size:26px;font-weight:700}
+</style>
+<i class="b"></i><header></header><button id="x" title="Закрыть">✕</button>
+<div class="logo"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+<h1>val<b>player</b></h1><p id="msg">Свой клиент YouTube Music.</p>
+<div id="opts"><label>Ярлык на рабочем столе<input type="checkbox" id="desktop" checked></label><label>Запускать вместе с Windows<input type="checkbox" id="auto"></label><label>Открыть после установки<input type="checkbox" id="launch" checked></label></div>
+<div id="prog" hidden><div id="rail"><div id="bar"></div></div><span id="pct">0%</span></div>
+<button id="go">Установить</button>
+<script>
+(() => {
+const $ = s => document.querySelector(s), ipc = m => window.ipc.postMessage(JSON.stringify(m));
+const remove = '/*MODE*/' === 'remove';
+let finished = false;
+if (remove) { $('#opts').hidden = true; $('#go').textContent = 'Удалить'; $('#msg').textContent = 'Удалить valplayer с компьютера? Вход в аккаунт и настройки останутся.'; }
+$('header').onmousedown = () => ipc({ t: 'drag' });
+$('#x').onclick = () => ipc({ t: 'close' });
+let watchdog;
+const busy = on => { document.body.classList.toggle('busy', on); $('#go').disabled = on; };
+function arm() { clearTimeout(watchdog); watchdog = setTimeout(() => done({ ok: false, error: 'Установка не отвечает. Лог: %TEMP%\\valplayer-setup.log' }), 90000); }
+$('#go').onclick = () => {
+  if (finished) return ipc({ t: 'close' });
+  busy(true); $('#opts').hidden = true; $('#prog').hidden = false; $('#go').textContent = remove ? 'Удаляю…' : 'Устанавливаю…';
+  $('#msg').textContent = 'Начинаю'; arm();
+  ipc({ t: remove ? 'uninstall' : 'install', desktop: $('#desktop').checked, auto: $('#auto').checked, launch: $('#launch').checked });
+};
+function progress(p, text) { $('#bar').style.width = p + '%'; $('#pct').textContent = p + '%'; $('#msg').textContent = text; }
+function done(r) {
+  clearTimeout(watchdog); busy(false); finished = r.ok;
+  document.body.classList.toggle('ok', r.ok);
+  $('#go').textContent = r.ok ? 'Готово' : 'Повторить';
+  if (r.ok) { progress(100, remove ? 'valplayer удалён.' : 'valplayer установлен. Он есть в меню «Пуск».'); $('.logo path').setAttribute('d', 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z'); }
+  else { $('#msg').textContent = r.error; $('#prog').hidden = true; $('#opts').hidden = remove; }
+}
+function fromApp(m) { if (m.t === 'step') { arm(); progress(m.p, m.text); } else done(m); }
+window.onerror = text => { $('#msg').textContent = 'Ошибка: ' + text; };
+window.fromApp = fromApp;
+})();
+</script></html>
