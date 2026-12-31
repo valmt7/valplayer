@@ -1,0 +1,1360 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>valplayer</title>
+<style>
+:root{--bg:#050102;--wine:#1c060b;--red:#e5112b;--red2:#ff3b4e;--text:#f6ecec;--mut:#9c8387;--ease:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.34,1.56,.64,1)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--text);font:14px/1.35 "Segoe UI","SF Pro Text",Inter,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+svg{display:block;fill:currentColor}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--red2);outline-offset:2px}
+
+/* Фон: маленькая обложка, размытая и растянутая, дешёвая для GPU */
+.bg{position:fixed;left:50%;top:40%;width:320px;height:320px;margin:-160px 0 0 -160px;background:center/cover;transform:scale(7);filter:blur(16px) saturate(1.4);opacity:0;transition:opacity 1.1s var(--ease);will-change:opacity}
+.bg.on{opacity:.38}
+.shade{position:fixed;inset:0;background:radial-gradient(120% 90% at 20% 0%,color-mix(in srgb,var(--red) 22%,transparent),transparent 60%),linear-gradient(180deg,rgba(5,1,2,.55),var(--bg) 92%)}
+
+main{position:relative;display:grid;grid-template-columns:minmax(330px,410px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100%}
+
+/* ---------- Левая панель ---------- */
+.now{display:flex;flex-direction:column;justify-content:center;gap:18px;padding:48px 34px 24px;min-height:0}
+.logo{position:fixed;left:34px;top:14px;z-index:4;pointer-events:none;font:800 20px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:-.04em}
+.logo b{color:var(--red)}
+.cover{position:relative;width:min(100%,calc(100vh - 390px));align-self:center;flex:none;aspect-ratio:1;border-radius:24px;overflow:hidden;background:linear-gradient(140deg,var(--wine),var(--wine));box-shadow:0 30px 70px -18px color-mix(in srgb,var(--red) 55%,transparent),0 0 0 1px rgba(255,255,255,.05);transform:scale(.92);transition:transform .7s var(--spring),box-shadow .7s var(--ease)}
+.cover.playing{transform:scale(1)}
+.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .6s var(--ease)}
+.cover img.show{opacity:1}
+.cover .ph{position:absolute;inset:0;display:grid;place-items:center;color:rgba(255,255,255,.14)}
+.cover .ph svg{width:34%;height:34%}
+.meta{min-height:64px}
+.title{font:800 25px/1.15 "Segoe UI",system-ui,sans-serif;letter-spacing:-.02em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.artist{margin-top:6px;color:var(--mut);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.swap{animation:swap .55s var(--ease)}
+@keyframes swap{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+.slider{position:relative;height:22px;cursor:pointer;touch-action:none;display:flex;align-items:center}
+.slider .rail{position:relative;width:100%;height:4px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden;transition:height .2s var(--ease)}
+.slider:hover .rail,.slider.drag .rail{height:7px}
+.slider .fill{position:absolute;inset:0;background:linear-gradient(90deg,var(--red),var(--red2));transform-origin:0 50%;transform:scaleX(0)}
+.slider .knob{position:absolute;left:0;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.6);transform:scale(0);transition:transform .25s var(--spring)}
+.slider:hover .knob,.slider.drag .knob{transform:scale(1)}
+.times{display:flex;justify-content:space-between;margin-top:-4px;color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
+
+.ctrl{display:flex;align-items:center;justify-content:center;gap:10px}
+.ib{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;color:var(--text);transition:transform .25s var(--spring),background .2s,color .2s}
+.ib:hover{background:rgba(255,255,255,.09);transform:scale(1.1)}
+.ib:active{transform:scale(.86)}
+.ib svg{width:22px;height:22px}
+.ib.tog{color:var(--mut)}.ib.tog.on{color:var(--red2)}
+.big{width:68px;height:68px;background:var(--red);box-shadow:0 10px 30px -6px color-mix(in srgb,var(--red) 80%,transparent);position:relative}
+.big:hover{background:var(--red2)}
+.big svg{position:absolute;width:30px;height:30px;transition:transform .35s var(--spring),opacity .2s}
+.big .pa{opacity:0;transform:scale(.4) rotate(-60deg)}
+.big.playing .pl{opacity:0;transform:scale(.4) rotate(60deg)}
+.big.playing .pa{opacity:1;transform:none}
+.big.loading{animation:pulse 1.1s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 10px 44px -2px rgba(255,59,78,.95);transform:scale(.96)}}
+.vol{display:flex;align-items:center;gap:10px;color:var(--mut)}
+.vol svg{width:18px;height:18px;flex:none}.vol .slider{flex:1}
+
+/* ---------- Правая панель ---------- */
+.lib{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;padding:48px 26px 0 6px}
+.bar{display:flex;gap:10px;align-items:center;padding-bottom:14px}
+.search{flex:1;position:relative}
+.search input{width:100%;height:42px;border:0;border-radius:42px;background:rgba(255,255,255,.07);color:var(--text);padding:0 18px 0 44px;font:inherit;user-select:text;-webkit-user-select:text;transition:background .25s,box-shadow .25s}
+.search input::placeholder{color:var(--mut)}
+.search input:focus{outline:0;background:rgba(255,255,255,.11);box-shadow:0 0 0 2px var(--red)}
+.search svg{position:absolute;left:15px;top:11px;width:20px;height:20px;color:var(--mut)}
+.pill{height:42px;padding:0 18px;border-radius:42px;background:rgba(255,255,255,.07);font-weight:600;display:flex;align-items:center;gap:8px;transition:background .2s,transform .25s var(--spring)}
+.pill:hover{background:rgba(255,255,255,.13)}.pill:active{transform:scale(.94)}
+.pill svg{width:18px;height:18px}
+.pill.red{background:var(--red)}.pill.red:hover{background:var(--red2)}
+.spin svg{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.count{padding:0 4px 8px;color:var(--mut);font-size:13px;min-height:26px;display:flex;gap:12px;align-items:center}
+.scroller{position:relative;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin-right:-8px;padding-right:8px}
+.scroller::-webkit-scrollbar{width:8px}
+.scroller::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--red) 45%,transparent);border-radius:8px}
+.scroller::-webkit-scrollbar-thumb:hover{background:var(--red)}
+.sizer{position:relative;width:100%}
+.row{position:absolute;left:0;right:0;height:64px;will-change:transform}
+.row.in{animation:rise .5s var(--ease) both;animation-delay:calc(var(--d,0)*28ms)}
+@keyframes rise{from{opacity:0;transform:translateY(calc(var(--y)*1px + 14px))}to{opacity:1;transform:translateY(calc(var(--y)*1px))}}
+.ri{display:grid;grid-template-columns:48px minmax(0,1fr) auto 46px;gap:14px;align-items:center;height:100%;padding:8px 14px;border-radius:14px;position:relative;transition:background .2s}
+.ri:hover{background:rgba(255,255,255,.06)}
+.hit{position:absolute;inset:0;border-radius:14px}
+.ri>img,.ri>div{pointer-events:none;position:relative}
+.ri>.acts{display:flex;pointer-events:auto}
+.acts .ib{width:34px;height:34px}.acts .ib svg{width:17px;height:17px}
+.acts .ib{opacity:0}.ri:hover .ib,.ib:focus-visible,.acts .ib.on{opacity:1}
+.ib.rate{color:var(--mut)}.ib.rate.on{color:var(--red2)}
+.ri>.eq{position:absolute}
+.row.cur .ri{background:color-mix(in srgb,var(--red) 16%,transparent)}
+.row.off{opacity:.38}.row.off .hit,.row.off .acts{display:none}
+.row img{width:48px;height:48px;border-radius:9px;object-fit:cover;background:var(--wine)}
+.row .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.cur .t{color:var(--red2)}
+.row .a{color:var(--mut);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .d{text-align:right;color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums}
+.eq{position:absolute;right:14px;top:50%;margin-top:-9px;display:none;gap:3px;align-items:flex-end;height:18px}
+.row.cur .eq{display:flex}.row.cur .d{opacity:0}
+.eq i{width:4px;height:100%;border-radius:2px;background:var(--red2);transform-origin:50% 100%;transform:scaleY(.25)}
+.playing-now .row.cur .eq i{animation:eq .9s ease-in-out infinite}
+.eq i:nth-child(2){animation-delay:-.3s!important}.eq i:nth-child(3){animation-delay:-.6s!important}
+@keyframes eq{0%,100%{transform:scaleY(.25)}50%{transform:scaleY(1)}}
+
+.skel{position:absolute;left:0;right:0;top:0}
+.skel[hidden]{display:none}
+.skel i{display:block;height:48px;margin:8px 14px;border-radius:10px;background:linear-gradient(90deg,rgba(255,255,255,.04),rgba(255,255,255,.1),rgba(255,255,255,.04));background-size:200% 100%;animation:shine 1.3s linear infinite}
+@keyframes shine{to{background-position:-200% 0}}
+
+.empty{position:absolute;inset:0;display:none;place-items:center;text-align:center;padding:30px}
+.empty.on{display:grid;animation:swap .6s var(--ease)}
+.card{max-width:380px}
+.card h3{font:800 30px/1.1 "Segoe UI",system-ui,sans-serif;letter-spacing:-.03em;margin-bottom:10px}
+.card p{color:var(--mut);margin-bottom:22px}
+.card .pill{display:inline-flex;height:48px;padding:0 26px;font-size:15px;box-shadow:0 12px 30px -8px color-mix(in srgb,var(--red) 80%,transparent)}
+.card .pill[hidden]{display:none}
+
+.toast{position:fixed;left:50%;bottom:26px;max-width:80vw;padding:13px 20px;border-radius:14px;background:var(--wine);border:1px solid color-mix(in srgb,var(--red) 60%,transparent);box-shadow:0 14px 40px rgba(0,0,0,.6);transform:translate(-50%,40px);opacity:0;pointer-events:none;transition:transform .45s var(--spring),opacity .3s;user-select:text}
+.toast.on{transform:translate(-50%,0);opacity:1}
+
+@media(max-width:900px){main{grid-template-columns:300px 1fr}.now{padding:70px 20px 20px}.title{font-size:21px}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* Окно без рамки: своя полоса перетаскивания, кнопки и края для изменения размера */
+.strip{position:fixed;left:0;right:0;top:0;height:42px;z-index:3}
+.win{position:fixed;right:0;top:0;display:flex;z-index:6}
+.win button{width:44px;height:34px;display:grid;place-items:center;color:var(--mut)}
+.win button:hover{background:rgba(255,255,255,.1);color:#fff}.win #wclose:hover{background:var(--red)}
+.win svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.2}
+[data-d]{position:fixed;z-index:20}
+[data-d=n],[data-d=s]{left:8px;right:8px;height:5px;cursor:ns-resize}
+[data-d=e],[data-d=w]{top:8px;bottom:8px;width:5px;cursor:ew-resize}
+[data-d=n]{top:0}[data-d=s]{bottom:0}[data-d=e]{right:0}[data-d=w]{left:0}
+[data-d=nw],[data-d=ne],[data-d=sw],[data-d=se]{width:9px;height:9px}
+[data-d=nw]{left:0;top:0;cursor:nwse-resize}[data-d=se]{right:0;bottom:0;cursor:nwse-resize}
+[data-d=ne]{right:0;top:0;cursor:nesw-resize}[data-d=sw]{left:0;bottom:0;cursor:nesw-resize}
+.ctrl .ib{flex:none}
+.acting{display:flex;gap:4px;align-items:center;margin:-8px -10px}
+.acting .pill{margin-left:auto;margin-right:10px;height:36px}
+.pill.on{background:var(--red)}
+.tabs{display:flex;gap:22px;margin-bottom:12px}
+.tabs button{font-size:20px;font-weight:800;letter-spacing:-.02em;color:var(--mut)}
+.tabs button.on{color:var(--text)}
+/* Караоке */
+.lyr{flex:1;min-height:0;overflow-y:auto;position:relative;padding:28vh 20px 45vh;scrollbar-width:none;-webkit-mask-image:linear-gradient(transparent,#000 18%,#000 78%,transparent);mask-image:linear-gradient(transparent,#000 18%,#000 78%,transparent)}
+.lyr p,.lyr button{display:block;width:100%;text-align:left;font-weight:800;font-size:clamp(22px,2.8vw,38px);line-height:1.3;letter-spacing:-.02em;padding:9px 0;color:rgba(255,255,255,.26);transition:color .3s,opacity .3s}
+.lyr button:hover{color:rgba(255,255,255,.6)}
+.lyr .past{color:rgba(255,255,255,.45)}
+.lyr .act span{background:linear-gradient(90deg,#fff var(--p,0%),rgba(255,255,255,.3) var(--p,0%));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lyr.plain{-webkit-mask-image:none;mask-image:none;padding:10px 20px 40px;user-select:text;-webkit-user-select:text}
+.lyr.plain p{font-size:19px;font-weight:600;color:var(--text);white-space:pre-wrap}
+.lyrhead{display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--mut);font-size:13px}
+#kinds,#nav{display:flex;gap:8px;align-items:center}
+#kinds{padding-bottom:10px}
+#kinds button,#nav button{padding:6px 14px;border-radius:20px;background:rgba(255,255,255,.07);font-weight:600}
+#kinds button.on{background:var(--red)}
+.row.card .acts,.row.card .eq,.row.head .ri>:not(div),.row.head .hit{display:none}
+.row.artist img{border-radius:50%}
+.row.head .ri{display:flex;align-items:flex-end;background:none}
+.row.head .t{font-size:18px;font-weight:800}
+.artist{cursor:pointer}.artist:hover{color:var(--text)}
+.sync{display:flex;gap:6px;align-items:center}.sync button{padding:4px 10px;border-radius:14px;background:rgba(255,255,255,.08);color:var(--text)}
+#lyrbtn{position:relative;width:36px;height:36px;flex:none;color:var(--mut)}
+.vol #lyrbtn svg{width:19px;height:19px}
+#lyrbtn.on{color:var(--red2)}
+#lyrbtn.on::after{content:"";position:absolute;bottom:1px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--red2)}
+#nav .arr{width:32px;height:32px;padding:0;display:grid;place-items:center;border-radius:50%}
+#nav .arr svg{width:18px;height:18px}
+#nav .arr:disabled{opacity:.3;cursor:default}
+#ptabs{display:flex;gap:8px;padding-bottom:10px;flex-wrap:wrap}
+#ptabs button{padding:6px 14px;border-radius:20px;background:rgba(255,255,255,.07);font-weight:600}
+#ptabs button.on{background:var(--text);color:var(--bg)}
+.ask{width:min(460px,90vw);max-height:90vh;overflow:auto;padding:22px;border-radius:18px;background:var(--wine);border:1px solid color-mix(in srgb,var(--red) 40%,transparent);display:flex;flex-direction:column;gap:12px}
+#cfg{position:fixed;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.35);z-index:10}
+.ask .line{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.ask input{height:40px;border:0;border-radius:10px;padding:0 12px;background:rgba(255,255,255,.08);color:var(--text);font:inherit;user-select:text;-webkit-user-select:text}
+.ask small{color:var(--mut);font-size:12px}
+/* Новая раскладка: плейлисты слева, плеер снизу */
+main{grid-template-columns:230px minmax(0,1fr);grid-template-rows:minmax(0,1fr) 98px}
+#side{grid-area:1/1;display:flex;flex-direction:column;gap:2px;min-height:0;overflow-y:auto;padding:52px 10px 12px;background:rgba(0,0,0,.32)}
+#side button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:7px 10px;border-radius:10px;flex:none}
+#side button:hover{background:rgba(255,255,255,.07)}#side button.on{background:color-mix(in srgb,var(--red) 22%,transparent)}
+#side img{width:34px;height:34px;border-radius:6px;object-fit:cover;background:var(--wine)}
+#side span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#side h4{margin:16px 10px 6px;font-size:13px;color:var(--mut)}
+.lib{grid-area:1/2;padding:44px 26px 0 22px}
+.now{grid-area:2/1/3/3;display:grid;grid-template-columns:66px minmax(90px,230px) auto minmax(220px,1fr) 180px;grid-template-areas:"c m a k v" "c m a s v";align-content:center;align-items:center;gap:2px 14px;padding:8px 18px;background:color-mix(in srgb,var(--bg) 82%,transparent);border-top:1px solid color-mix(in srgb,var(--red) 30%,transparent)}
+.cover{grid-area:c;width:66px;border-radius:10px;transform:none;box-shadow:none}
+.meta{grid-area:m;min-height:0;min-width:0}.title{font-size:15px;-webkit-line-clamp:1}.artist{margin-top:2px;font-size:13px}
+.acting{grid-area:a;margin:0}
+.ctrl{grid-area:k}.ctrl .ib{width:36px;height:36px}.ctrl .big{width:44px;height:44px}.big svg{width:24px;height:24px}
+.now>div:not([class]){grid-area:s;display:flex;gap:10px;align-items:center}.now>div:not([class]) .slider{flex:1;height:16px}
+.times{display:contents}#tc{order:-1}.times span{margin:0}
+.vol{grid-area:v}.toast{bottom:112px}
+@media(max-width:980px){main{grid-template-columns:190px minmax(0,1fr)}.now{grid-template-columns:56px minmax(80px,150px) auto minmax(200px,1fr) 120px}.cover{width:56px}}
+/* Моя волна */
+#wave{position:relative;flex:none;height:168px;margin-bottom:14px;border-radius:22px;overflow:hidden;background:var(--wine);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+#wave i{position:absolute;width:55%;height:220%;border-radius:42% 58% 55% 45%;filter:blur(26px);background:var(--red);opacity:.55;left:-8%;top:-60%;animation:blob 9s linear infinite paused}
+#wave i+i{left:52%;background:#8b0a3a;animation-duration:13s;animation-direction:reverse}
+#wave i+i+i{left:24%;background:#ff5a2e;opacity:.3;animation-duration:7s}
+@keyframes blob{50%{transform:rotate(180deg) scale(1.2,.8)}to{transform:rotate(360deg)}}
+.playing-now #wave i{animation-play-state:running}
+#wave>div,#wave>button{position:relative}
+#wgo{font-size:28px;font-weight:800;letter-spacing:-.02em;display:flex;gap:12px;align-items:center}#wgo svg{width:30px;height:30px}
+#wave [data-m]{padding:5px 13px;border-radius:20px;background:rgba(0,0,0,.35);font-weight:600}#wave [data-m].on{background:var(--text);color:var(--bg)}
+@media(max-height:660px){#wave{height:104px;gap:6px}#wgo{font-size:21px}}
+/* Волна: живые линии, загрузка и статус */
+#wave canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#wave{gap:8px;transition:box-shadow .6s var(--ease)}
+#wave.on{box-shadow:0 0 0 1px rgba(255,59,78,.55),0 10px 40px -12px color-mix(in srgb,var(--red) 80%,transparent)}
+.playing-now #wave i{animation-play-state:paused}.playing-now #wave.on i,#wave.load i{animation-play-state:running}
+#wgo{text-shadow:0 2px 14px rgba(0,0,0,.6);transition:transform .25s var(--spring)}#wgo:hover{transform:scale(1.05)}#wgo:active{transform:scale(.92)}
+#wic{position:relative;display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:var(--text);color:var(--red)}
+#wic svg{width:26px;height:26px}
+#wic::before,#wic::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid transparent;pointer-events:none}
+#wave.load #wic::before{border-top-color:#fff;border-right-color:#fff;animation:spin .8s linear infinite}
+#wave.on #wic::before,#wave.on #wic::after{border-color:rgba(255,255,255,.7);animation:ring 1.8s ease-out infinite}
+#wave.on #wic::after{animation-delay:.9s}
+@keyframes ring{from{transform:scale(1);opacity:.9}to{transform:scale(1.9);opacity:0}}
+#wst{font-size:13px;min-height:18px;max-width:90%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 8px #000}
+@media(max-height:660px){#wave{gap:2px}#wic{width:34px;height:34px}#wst{display:none}}
+#menu{position:fixed;z-index:30;min-width:230px;max-width:300px;max-height:min(70vh,440px);overflow-y:auto;padding:6px;border-radius:14px;background:var(--wine);border:1px solid color-mix(in srgb,var(--red) 35%,transparent);box-shadow:0 18px 50px rgba(0,0,0,.7);animation:pop .16s var(--ease)}
+@keyframes pop{from{opacity:0;transform:scale(.95)}}
+#menu button{display:block;width:100%;text-align:left;padding:8px 12px;border-radius:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#menu button:hover,#menu button:focus-visible{background:color-mix(in srgb,var(--red) 30%,transparent)}
+#menu button.bad{color:var(--red2)}#menu hr{border:0;border-top:1px solid rgba(255,255,255,.1);margin:5px 8px}
+#dlg{position:fixed;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.7);z-index:25}
+#side #newpl{margin-top:10px;color:var(--mut)}
+#qp{position:fixed;z-index:8;right:0;top:42px;bottom:98px;width:min(360px,80vw);display:flex;flex-direction:column;padding:14px 10px 0;background:var(--wine);border-left:1px solid color-mix(in srgb,var(--red) 35%,transparent);box-shadow:-20px 0 50px rgba(0,0,0,.6);animation:swap .25s var(--ease)}
+#qp h3{padding:0 8px 8px}#qlist{overflow-y:auto;flex:1;padding-bottom:12px}
+.qi{display:flex;align-items:center;gap:4px;border-radius:10px}.qi:hover{background:rgba(255,255,255,.07)}
+.qi>button:first-child{flex:1;min-width:0;text-align:left;padding:7px 8px}
+.qi b,.qi small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qi small{color:var(--mut)}.qi.now1 b{color:var(--red2)}
+.qi .x{width:28px;height:28px;border-radius:50%;color:var(--mut);flex:none}.qi .x:hover{background:var(--red);color:#fff}
+#qbtn{width:36px;height:36px;flex:none;color:var(--mut)}#qbtn.on{color:var(--red2)}.vol #qbtn svg{width:19px;height:19px}
+/* Тонкий скролл везде вместо системного */
+::-webkit-scrollbar{width:6px;height:6px;background:transparent}
+::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--red) 45%,transparent);border-radius:6px}
+::-webkit-scrollbar-thumb:hover{background:var(--red)}
+::-webkit-scrollbar-button{display:none}
+/* Очередь с обложками */
+#qp{width:min(380px,80vw);padding:16px 8px 0 12px;background:linear-gradient(180deg,var(--wine),var(--wine) 45%);border-radius:18px 0 0 0}
+#qp h3{display:flex;justify-content:space-between;align-items:baseline;padding:0 8px 12px;font-size:20px}
+#qp h3 span{font-size:12px;font-weight:400;color:var(--mut)}
+#qlist{scrollbar-gutter:stable;padding-right:4px}
+#qlist h4{padding:16px 8px 6px;font-size:13px;color:var(--mut)}
+.qi{gap:6px;padding-right:4px;border-radius:12px;transition:background .2s}
+.qi>button:first-child{display:flex;align-items:center;gap:12px;padding:6px 8px}
+.qi img{width:46px;height:46px;flex:none;border-radius:9px;object-fit:cover;background:var(--wine)}
+.qi .tx{flex:1;min-width:0}.qi b{font-weight:600}.qi small{font-size:12px}
+.qi .d{color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
+.qi .x{opacity:0}.qi:hover .x,.qi .x:focus-visible{opacity:1}
+.qi.now1{background:color-mix(in srgb,var(--red) 18%,transparent);box-shadow:inset 0 0 0 1px rgba(255,59,78,.35);padding:4px}
+.qi.now1 img{width:64px;height:64px;box-shadow:0 8px 24px -6px color-mix(in srgb,var(--red) 80%,transparent)}
+.qeq{display:flex;gap:3px;align-items:flex-end;height:18px;margin-right:6px}
+.qeq i{width:4px;height:100%;border-radius:2px;background:var(--red2);transform-origin:bottom;transform:scaleY(.25)}
+body:has(.now.playing-now) .qeq i{animation:eq .9s ease-in-out infinite}
+.qeq i:nth-child(2){animation-delay:-.3s!important}.qeq i:nth-child(3){animation-delay:-.6s!important}
+/* Экономия: без тяжёлых blur, а в фоне все анимации стоят */
+#wave i{filter:none;background:radial-gradient(closest-side,var(--red),transparent)}
+#wave i+i{background:radial-gradient(closest-side,#b0104a,transparent)}#wave i+i+i{background:radial-gradient(closest-side,#ff5a2e,transparent)}
+body.calm *,body.calm *::before,body.calm *::after{animation-play-state:paused!important}
+/* Контролы панели оформления */
+#look{width:min(720px,94vw);height:min(560px,calc(100vh - 70px));display:grid;grid-template-columns:170px minmax(0,1fr);gap:0;padding:0;border-radius:20px;overflow:hidden;box-shadow:0 30px 90px rgba(0,0,0,.75)}
+#look nav{display:flex;flex-direction:column;gap:2px;padding:18px 10px;overflow-y:auto;background:rgba(0,0,0,.25)}
+#look nav b{font-size:18px;padding:0 10px 14px}
+#look nav button{flex:none;text-align:left;padding:8px 12px;border-radius:10px;color:var(--mut);font-weight:600}
+#look nav button:hover{color:var(--text);background:color-mix(in srgb,var(--text) 7%,transparent)}#look nav button.on{background:var(--red);color:#fff}
+#look .page{display:flex;flex-direction:column;min-height:0}
+#look .head{display:flex;justify-content:space-between;align-items:center;padding:16px 16px 10px 22px;font-size:17px}
+#look .body{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 22px 22px}#look .body>*{flex:none}
+#look .x{width:32px;height:32px;border-radius:50%;background:color-mix(in srgb,var(--text) 10%,transparent)}#look .x:hover{background:var(--red);color:#fff}
+#look h4{margin-top:12px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut)}
+#look .pill{justify-content:center;height:36px;padding:0 14px}
+#look .line{min-height:32px}
+.chips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.chips .pill i{width:12px;height:12px;border-radius:50%;flex:none}
+.seg{display:flex;width:100%;padding:3px;gap:2px;border-radius:12px;background:color-mix(in srgb,var(--text) 8%,transparent)}
+.seg button{flex:1;padding:6px 4px;border-radius:9px;font-size:12px;font-weight:600;color:var(--mut);transition:background .2s,color .2s}
+.seg button:hover{color:var(--text)}.seg button.on{background:var(--red);color:#fff}
+.field{display:flex;flex-direction:column;gap:6px}
+#look input,#look textarea{accent-color:var(--red)}
+#look input[type=checkbox]{appearance:none;flex:none;width:40px;height:22px;padding:0;border-radius:22px;background:color-mix(in srgb,var(--text) 18%,transparent);position:relative;cursor:pointer;transition:background .2s}
+#look input[type=checkbox]::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .25s var(--spring)}
+#look input[type=checkbox]:checked{background:var(--red)}#look input[type=checkbox]:checked::after{transform:translateX(18px)}
+#look input[type=range]{appearance:none;width:140px;height:4px;padding:0;border-radius:4px;cursor:pointer;background:linear-gradient(90deg,var(--red) var(--f),color-mix(in srgb,var(--text) 16%,transparent) var(--f))}
+#look input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.6)}
+#look input[type=color]{appearance:none;width:30px;height:30px;padding:0;background:none;border-radius:50%;cursor:pointer}
+#look input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+#look input[type=color]::-webkit-color-swatch{border-radius:50%;border:2px solid color-mix(in srgb,var(--text) 35%,transparent)}
+#look input[type=text]{width:140px;height:32px}
+#look textarea{width:100%;border:0;border-radius:10px;padding:10px;resize:vertical;background:color-mix(in srgb,var(--text) 8%,transparent);color:var(--text);font:12px Consolas,monospace}
+#undo{position:fixed;left:50%;bottom:112px;z-index:9;width:min(380px,92vw);display:flex;align-items:center;gap:12px;padding:10px 12px 13px;border-radius:16px;overflow:hidden;background:var(--wine);border:1px solid color-mix(in srgb,var(--red) 55%,transparent);box-shadow:0 18px 50px rgba(0,0,0,.65);transform:translate(-50%,40px) scale(.92);opacity:0;visibility:hidden;transition:transform .45s var(--spring),opacity .25s,visibility 0s .45s}
+#undo.on{transform:translate(-50%,0);opacity:1;visibility:visible;transition:transform .45s var(--spring),opacity .25s}
+#undo img{width:44px;height:44px;flex:none;border-radius:9px;object-fit:cover;background:var(--bg)}
+#undo .tx{flex:1;min-width:0}#undo b,#undo small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#undo small{color:var(--mut)}
+#undo .pill{height:36px;flex:none}
+#undo>i{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--red2);transform-origin:left}
+#undo.on>i{animation:drain 5s linear both}
+@keyframes drain{to{transform:scaleX(0)}}
+body.calm #undo>i{animation-play-state:running!important}
+</style>
+
+<div class="bg" id="bgA"></div><div class="bg" id="bgB"></div><div class="shade"></div>
+<div class="strip" data-drag></div>
+<div class="win"><button id="wmin" title="Свернуть"><svg viewBox="0 0 12 12"><path d="M1 6h10"/></svg></button><button id="wmax" title="Развернуть"><svg viewBox="0 0 12 12"><path d="M1.5 1.5h9v9h-9z"/></svg></button><button id="wclose" title="Закрыть"><svg viewBox="0 0 12 12"><path d="m1.5 1.5 9 9m0-9-9 9"/></svg></button></div>
+<i data-d="n"></i><i data-d="s"></i><i data-d="e"></i><i data-d="w"></i><i data-d="nw"></i><i data-d="ne"></i><i data-d="sw"></i><i data-d="se"></i>
+<main>
+ <nav id="side"><button id="navHome" class="on">Волна и лайки</button><button id="navSearch">Поиск</button><button id="newpl">+ Новый плейлист</button><div id="pls" style="display:contents"></div></nav>
+ <section class="now" id="now" data-drag>
+  <div class="logo">val<b>player</b></div>
+  <div class="cover" id="cover"><div class="ph"><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3z"/></svg></div><img id="imgA" alt=""><img id="imgB" alt=""></div>
+  <div class="meta"><div class="title" id="title">Выберите трек</div><div class="artist" id="artist">&nbsp;</div></div>
+  <div class="acting"><button class="ib rate" id="like" title="Нравится"><svg viewBox="0 0 24 24"><path d="M2 21h4V9H2zm20-11a2 2 0 0 0-2-2h-6.3l1-4.6v-.3c0-.4-.2-.8-.5-1L13.1 1 6.6 7.6C6.2 7.9 6 8.4 6 9v10a2 2 0 0 0 2 2h9c.8 0 1.5-.5 1.8-1.2l3-7c.1-.3.2-.5.2-.8z"/></svg></button><button class="ib rate" id="dislike" title="Не нравится"><svg viewBox="0 0 24 24"><path transform="rotate(180 12 12)" d="M2 21h4V9H2zm20-11a2 2 0 0 0-2-2h-6.3l1-4.6v-.3c0-.4-.2-.8-.5-1L13.1 1 6.6 7.6C6.2 7.9 6 8.4 6 9v10a2 2 0 0 0 2 2h9c.8 0 1.5-.5 1.8-1.2l3-7c.1-.3.2-.5.2-.8z"/></svg></button></div>
+  <div>
+   <div class="slider" id="seek" aria-label="Перемотка"><div class="rail"><div class="fill" id="fill"></div></div><div class="knob" id="knob"></div></div>
+   <div class="times"><span id="tc">0:00</span><span id="td">0:00</span></div>
+  </div>
+  <div class="ctrl">
+   <button class="ib tog" id="shuf" title="Вперемешку"><svg viewBox="0 0 24 24"><path d="M10.6 9.2 5.4 4 4 5.4l5.2 5.2 1.4-1.4zM14.5 4l2.05 2.05L4 18.6 5.4 20 18 7.45 20 9.5V4h-5.5zm.33 9.4-1.4 1.4 3.1 3.1L14.5 20H20v-5.5l-2.05 2.05-3.12-3.15z"/></svg></button>
+   <button class="ib" id="prev" title="Назад"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+   <button class="ib big" id="pp" title="Играть / пауза"><svg class="pl" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><svg class="pa" viewBox="0 0 24 24"><path d="M6 19h4V5H6zm8-14v14h4V5z"/></svg></button>
+   <button class="ib" id="next" title="Дальше"><svg viewBox="0 0 24 24"><path d="m6 18 8.5-6L6 6zM16 6v12h2V6z"/></svg></button>
+   <button class="ib tog" id="rep" title="Повтор"><svg viewBox="0 0 24 24"><path id="repP" d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg></button>
+  </div>
+  <div class="vol"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg><div class="slider" id="vol" aria-label="Громкость"><div class="rail"><div class="fill" id="vfill"></div></div><div class="knob" id="vknob"></div></div><button class="ib" id="qbtn" title="Очередь (Q)"><svg viewBox="0 0 24 24"><path d="M3 6h12v2H3zm0 5h12v2H3zm0 5h8v2H3zm13-1v6l5-3z"/></svg></button><button class="ib" id="lyrbtn" title="Текст песни (L)"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5.3-3c0 3-2.5 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.4 2.7 6.2 6 6.7V21h2v-3.3c3.3-.5 6-3.3 6-6.7z"/></svg></button></div>
+ </section>
+
+ <section class="lib" id="lib">
+  <div id="browse" style="display:contents">
+  <div id="wave"><i></i><i></i><i></i><canvas id="wcv"></canvas><button id="wgo"><span id="wic"><svg viewBox="0 0 24 24"><path id="wip" d="M8 5v14l11-7z"/></svg></span>Моя волна</button><div id="wst" role="status">Бесконечный поток по вашим лайкам</div><div><button data-m="mix" class="on">Вперемешку</button> <button data-m="new">Незнакомое</button> <button data-m="fav">Любимое</button></div></div>
+  <div class="tabs" hidden><button id="tabLikes" class="on">Мои лайки</button><button id="tabYt">Поиск в YouTube Music</button></div>
+  <div class="bar">
+   <div class="search"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg><input id="q" type="search" placeholder="Фильтр по лайкам  (/)" aria-label="Поиск"></div>
+   <button class="pill" id="sync" title="Обновить лайки" hidden><svg viewBox="0 0 24 24"><path d="M17.65 6.35A8 8 0 1 0 19.73 14h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></svg><span>Обновить</span></button>
+   <button class="pill" id="acc">Войти</button><button class="pill" id="gear">Настройки</button>
+  </div>
+  <div id="kinds" hidden><button data-kind="songs" class="on">Песни</button><button data-kind="artists">Артисты</button><button data-kind="playlists">Плейлисты</button></div>
+  <div class="count" id="nav"><button class="arr" id="back" title="Назад"><svg viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg></button><button class="arr" id="fwd" title="Вперёд"><svg viewBox="0 0 24 24"><path d="M10 6 8.6 7.4l4.6 4.6-4.6 4.6L10 18l6-6z"/></svg></button><span id="count"></span></div>
+  <div id="ptabs" hidden></div>
+  <div class="scroller" id="scroll">
+   <div class="sizer" id="sizer"></div>
+   <div class="skel" id="skel" hidden><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+   <div class="empty" id="empty"><div class="card"><h3 id="eh">Войдите в YouTube Music</h3><p id="ep">Откроется окно входа Google. Лайки загрузятся сами и будут храниться на компьютере.</p><button class="pill red" id="login">Войти через Google</button></div></div>
+  </div>
+  </div>
+  <div id="lyrview" style="display:none">
+   <div class="lyrhead"><span id="lyrsrc"></span><span class="sync" id="sync2" style="margin-left:auto"><button id="early" title="Подсветка опаздывает">Раньше</button><span id="off">0 с</span><button id="later" title="Подсветка спешит">Позже</button></span><button class="pill" id="lyrclose">К списку</button></div>
+   <div class="lyr" id="lyr"></div>
+  </div>
+ </section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<div id="undo" role="status"></div>
+<aside id="qp" hidden><h3>Очередь<span id="qn"></span></h3><div id="qlist"></div></aside>
+<div id="menu" hidden></div>
+<div id="dlg" hidden><form class="ask"><h3 id="dh"></h3><p id="dp"></p><input id="di" maxlength="150" aria-label="Название плейлиста"><div class="line"><button type="button" class="pill" id="dno">Отмена</button><button class="pill red" id="dyes"></button></div></form></div>
+<div id="cfg" hidden><div class="ask">
+ <h3>Клавиши (работают и вне окна)</h3>
+ <div class="line"><span>Пауза / играть</span><button class="pill" data-bind="pause"></button></div>
+ <div class="line"><span>Следующий трек</span><button class="pill" data-bind="next"></button></div>
+ <div class="line"><span>Предыдущий трек</span><button class="pill" data-bind="prev"></button></div>
+ <small>Нажмите на кнопку, затем клавиши. End, Home, PgUp, PgDn, Insert, NumPad и F-клавиши можно назначать по одной, буквы и цифры только вместе с Ctrl, Alt, Shift или Win. Назначенная клавиша перестаёт работать в других программах. Esc отменяет, Delete убирает бинд.</small>
+ <div class="line" id="autoline" hidden><span>Запускать вместе с Windows</span><button class="pill" id="atoggle">Выключено</button></div>
+ <h3>Discord</h3>
+ <div class="line"><span>Показывать, что я слушаю</span><button class="pill" id="dtoggle"></button></div>
+ <small id="dstat"></small>
+ <div class="line" id="accline" hidden><span>Аккаунт Google</span><button class="pill" id="logout">Выйти</button></div>
+ <div class="line"><button class="pill" id="defaults">Медиаклавиши</button><button class="pill red" id="cfgclose">Готово</button></div>
+</div></div>
+
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+const ipc = m => { try { window.ipc.postMessage(JSON.stringify(m)); } catch (_) {} };
+let ROW = 64;
+const K = t => t.key || t.id;
+let tracks = [], view = [], queue = [], cur = null;
+let signed = null, syncing = false, playing = false, shuffle = false, repeat = 0;
+let done = false, userPaused = false, startedAt = 0, stuck = 0;
+let st = { pos: 0, dur: 0, at: 0, paused: true }, seen = false, vol = 0.8, drag = null;
+
+const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = (s / 3600) | 0, m = ((s % 3600) / 60) | 0, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+let toastTimer;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.classList.remove('on'); t.textContent = ''; }, 6000); }
+
+/* ---------- Список (виртуализация: в DOM только видимые строки) ---------- */
+const scroller = $('#scroll'), sizer = $('#sizer'), rows = new Map();
+let fresh = false, firstIdx = 0;
+const SVG_UP = $('#like').innerHTML, SVG_DOWN = $('#dislike').innerHTML;
+function mkRow(t, i) {
+  const el = document.createElement('div');
+  el.className = 'row' + (t.off ? ' off' : '') + (cur && t.id && cur.id === t.id ? ' cur' : '') + (fresh ? ' in' : '')
+    + (t.head ? ' head' : t.browse ? ' card' + (t.browse.startsWith('UC') ? ' artist' : '') : '');
+  el.style.transform = 'translateY(' + i * ROW + 'px)'; el.style.setProperty('--y', i * ROW);
+  el.style.setProperty('--d', Math.min(i - firstIdx, 14));
+  el.innerHTML = '<div class="ri"><button class="hit"></button><img alt="" loading="lazy" decoding="async"><div><div class="t"></div><div class="a"></div></div><div class="acts"><button class="ib rate" data-r="LIKE" title="Нравится">' + SVG_UP + '</button><button class="ib rate" data-r="DISLIKE" title="Не нравится">' + SVG_DOWN + '</button></div><div class="d"></div><div class="eq"><i></i><i></i><i></i></div></div>';
+  const q = c => el.querySelector(c), img = q('img');
+  img.onerror = () => { img.style.visibility = 'hidden'; }; if (t.cover) img.src = t.cover;
+  q('.t').textContent = t.head || t.title; q('.a').textContent = t.head ? '' : t.artist || '—';
+  q('.d').textContent = t.off ? 'нет' : (t.dur ? fmt(t.dur) : '');
+  q('.hit').setAttribute('aria-label', t.title);
+  q('.hit').onclick = () => t.browse ? openPage(t.browse) : start(t, view.filter(x => x.id && !x.off));
+  for (const b of el.querySelectorAll('[data-r]')) b.onclick = () => rate(t, b.dataset.r);
+  el.dataset.id = t.id; el.track = t; paintRate(el);
+  return el;
+}
+function paint() {
+  const top = scroller.scrollTop, h = scroller.clientHeight;
+  const a = Math.max(0, Math.floor(top / ROW) - 4), b = Math.min(view.length, Math.ceil((top + h) / ROW) + 4);
+  firstIdx = a;
+  for (const [i, el] of rows) if (i < a || i >= b) { el.remove(); rows.delete(i); }
+  for (let i = a; i < b; i++) if (!rows.has(i)) { const el = mkRow(view[i], i); sizer.append(el); rows.set(i, el); }
+}
+function updateCount() {
+  $('#back').hidden = $('#fwd').hidden = tab !== 'yt' || !(stack.length || ahead.length);
+  $('#back').disabled = !stack.length; $('#fwd').disabled = !ahead.length;
+  $('#kinds').hidden = tab !== 'yt' || stack.length > 0; paintTabs();
+  if (tab === 'yt') { $('#count').textContent = searching ? 'Загружаю…' : pageTitle; return; }
+  if (syncing) return;
+  const off = view.filter(t => t.off).length;
+  $('#count').textContent = tracks.length ? view.length + (view.length !== tracks.length ? ' из ' + tracks.length : '') + ' треков' + (off ? ' (' + off + ' недоступны)' : '') : '';
+}
+function render(animate) {
+  for (const el of rows.values()) el.remove();
+  rows.clear(); sizer.style.height = view.length * ROW + 'px'; scroller.scrollTop = 0;
+  fresh = !!animate; paint(); if (fresh) setTimeout(() => { fresh = false; }, 700);
+  updateCount(); showEmpty();
+}
+function markCurrent() { for (const el of rows.values()) el.classList.toggle('cur', !!cur && el.dataset.id === cur.id); }
+scroller.addEventListener('scroll', () => requestAnimationFrame(paint), { passive: true });
+window.addEventListener('resize', paint);
+
+function showEmpty() {
+  const yt = tab === 'yt', none = !(yt ? found : tracks).length, busy = yt ? searching : syncing;
+  $('#skel').hidden = !(busy && none);
+  const on = !view.length && !busy && (yt || signed !== null || !none);
+  $('#empty').classList.toggle('on', on);
+  if (!on) return;
+  const need = !yt && none && !signed;
+  const [h, p] = yt ? ($('#q').value.trim() ? ['Ничего не найдено', 'Попробуйте другой запрос.'] : ['Найдите песню', 'Введите название или исполнителя в поле выше.'])
+    : need ? ['Войдите в YouTube Music', 'Откроется окно входа Google. Лайки загрузятся сами и будут храниться на компьютере.']
+    : none ? ['Лайков пока нет', 'Нажмите «Обновить», чтобы загрузить их из YouTube Music.'] : ['Ничего не найдено', 'Попробуйте другой запрос.'];
+  $('#eh').textContent = h; $('#ep').textContent = p; $('#login').hidden = !need;
+}
+function applyFilter(animate) {
+  const q = $('#q').value.trim().toLowerCase();
+  view = tab === 'yt' ? found : q ? tracks.filter(t => (t.title + ' ' + t.artist).toLowerCase().includes(q)) : tracks;
+  render(animate);
+}
+
+/* ---------- Поиск в YouTube Music ---------- */
+let tab = 'likes', found = [], searching = false, seq = 0, searchTimer;
+const queries = { likes: '', yt: '' };
+function search() {
+  clearTimeout(searchTimer);
+  const q = $('#q').value.trim();
+  seq++; found = []; stack = []; ahead = []; page = null; pageTitle = ''; searching = !!q; applyFilter(false);
+  if (q) ipc({ t: 'search', q, seq, kind });
+}
+let kind = 'songs', stack = [], pageTitle = '';
+let ahead = [], page = null, ptab = 'songs';
+const snap = () => ({ found, pageTitle, page, ptab });
+function restore(v) { seq++; searching = false; ({ found, pageTitle, page, ptab } = v); applyFilter(true); }
+function openPage(id) {
+  stack.push(snap()); ahead = []; found = []; page = null; pageTitle = ''; searching = true; applyFilter(false);
+  ipc({ t: 'browse', id, seq: ++seq });
+}
+$('#back').onclick = () => { if (!stack.length) return; if (!searching) ahead.push(snap()); restore(stack.pop()); };
+$('#fwd').onclick = () => { if (!ahead.length) return; stack.push(snap()); restore(ahead.pop()); };
+const TABS = [['songs', 'Песни'], ['albums', 'Альбомы'], ['singles', 'Синглы'], ['playlists', 'Плейлисты'], ['related', 'Похожие']];
+const tabItems = key => !page ? [] : key === 'songs' ? page.tracks : page.cards.filter(c => c.group === key);
+function paintTabs() {
+  const show = tab === 'yt' && page && page.artist;
+  $('#ptabs').hidden = !show;
+  if (!show) return;
+  $('#ptabs').replaceChildren(...TABS.filter(([k]) => tabItems(k).length).map(([k, name]) => {
+    const b = document.createElement('button'); b.textContent = name; b.className = k === ptab ? 'on' : '';
+    b.onclick = () => { ptab = k; found = tabItems(k); applyFilter(true); };
+    return b;
+  }));
+}
+for (const b of document.querySelectorAll('[data-kind]')) b.onclick = () => {
+  kind = b.dataset.kind;
+  document.querySelectorAll('[data-kind]').forEach(x => x.classList.toggle('on', x === b));
+  search();
+};
+$('#artist').onclick = () => {
+  if (!cur) return;
+  showLyrics(false); setTab('yt'); queries.yt = $('#q').value = cur.artist.split(/ • |, | & /)[0];
+  document.querySelector('[data-kind=artists]').click();
+}
+function setTab(t) {
+  tab = t; $('#q').value = queries[t];
+  $('#q').placeholder = t === 'yt' ? 'Песня или исполнитель' : 'Фильтр по лайкам  (/)';
+  $('#tabLikes').classList.toggle('on', t === 'likes'); $('#tabYt').classList.toggle('on', t === 'yt');
+  $('#sync').style.display = t === 'yt' ? 'none' : '';
+  $('#wave').hidden = t !== 'likes'; markSide(t === 'likes' ? 'navHome' : 'navSearch');
+  applyFilter(true); if (t === 'yt') $('#q').focus();
+}
+$('#tabLikes').onclick = () => setTab('likes'); $('#tabYt').onclick = () => setTab('yt');
+$('#q').addEventListener('input', () => {
+  queries[tab] = $('#q').value;
+  if (tab === 'likes') return applyFilter(false);
+  clearTimeout(searchTimer); searchTimer = setTimeout(search, 500);
+});
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter' && tab === 'yt') search(); });
+
+/* ---------- Боковая панель ---------- */
+function markSide(id) { for (const b of document.querySelectorAll('#side button')) b.classList.toggle('on', b.id === id); }
+let playlists = [], autoplay = '';
+function openPlaylist(id, play) {
+  showLyrics(false); queries.yt = ''; setTab('yt'); $('#q').blur(); clearTimeout(searchTimer);
+  stack = []; ahead = []; page = null; openPage(id); stack = []; autoplay = play || ''; updateCount(); markSide('pl_' + id);
+}
+function paintPlaylists(items) {
+  playlists = items;
+  const mine = items.filter(p => p.own), rest = items.filter(p => !p.own);
+  const groups = mine.length ? [['Мои плейлисты', mine], ['Сохранённые', rest]] : [['Плейлисты', rest]];
+  $('#pls').replaceChildren(...groups.filter(g => g[1].length).flatMap(([name, list]) => {
+    const h = document.createElement('h4'); h.textContent = name;
+    return [h, ...list.map(p => {
+      const b = document.createElement('button'), img = document.createElement('img'), s = document.createElement('span');
+      b.id = 'pl_' + p.browse; b.title = p.title; img.alt = ''; if (p.cover) img.src = p.cover; s.textContent = p.title; b.append(img, s);
+      b.pl = p; b.onclick = () => openPlaylist(p.browse);
+      return b;
+    })];
+  }));
+}
+$('#navHome').onclick = () => { showLyrics(false); setTab('likes'); };
+$('#navSearch').onclick = () => { showLyrics(false); setTab('yt'); search(); };
+
+/* ---------- Моя волна ---------- */
+let wave = null, waveMode = 'mix', waveSeq = 0, waveWait = 0;
+const mixUp = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const liked = () => tracks.filter(t => t.id && !t.off);
+let waveDrawn = '', waveNote = '', waveAmp = .12, wavePhase = 0, waveTick = 0;
+const waveOn = () => !!wave && !!wave.list && queue === wave.list;
+function waveFrame(now) {
+  const dt = Math.min(.05, (now - waveTick) / 1000 || 0); waveTick = now;
+  const box = $('#wave'), cv = $('#wcv');
+  if (!box.offsetParent) return;
+  if (wave && !wave.list && Date.now() - waveWait > 20000) { wave = null; waveSeq++; waveNote = 'Волна не ответила, нажмите ещё раз'; }
+  const on = waveOn() && playing, load = (!!wave && !wave.list) || (waveOn() && $('#pp').classList.contains('loading'));
+  box.classList.toggle('on', on && !load); box.classList.toggle('load', load);
+  $('#wip').setAttribute('d', on ? 'M6 19h4V5H6zm8-14v14h4V5z' : 'M8 5v14l11-7z');
+  const text = load ? 'Настраиваю волну…' : waveOn() && cur ? (playing ? 'Играет: ' : 'Пауза: ') + cur.title + ' · ' + cur.artist : waveNote || 'Бесконечный поток по вашим лайкам';
+  if ($('#wst').textContent !== text) $('#wst').textContent = text;
+  const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  waveAmp += ((on ? 1 : load ? .55 : .12) - waveAmp) * Math.min(1, dt * 3);
+  if (!still) wavePhase += dt * U.speed / 100 * (on ? 2.6 : load ? 5 : .5);
+  const w = cv.clientWidth, h = cv.clientHeight;
+  // Тихие или невидимые линии не перерисовываем.
+  const idle = (!on && !load && waveAmp < .14) || document.body.classList.contains('calm'), size = w + 'x' + h;
+  if (idle && waveDrawn === size) return;
+  waveDrawn = idle ? size : '';
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  const g = cv.getContext('2d'); g.clearRect(0, 0, w, h); g.globalCompositeOperation = 'lighter';
+  [U.accent, U.accent2, U.accent, U.accent2].slice(0, U.lines).forEach((color, k) => {
+    g.beginPath(); g.strokeStyle = color; g.lineWidth = U.thick * (1 - k * .17); g.globalAlpha = .9 - k * .15;
+    for (let x = 0; x <= w + 6; x += 6) {
+      const u = x / w, env = Math.sin(Math.PI * Math.min(1, u));
+      const beat = .75 + .25 * Math.sin(wavePhase * 2.3 + k);
+      const y = h * .5 + env * waveAmp * beat * h * .36 * U.amp / 100 * (Math.sin(u * (7 + k * 2) + wavePhase * (1 + k * .3) + k * 1.7) + .35 * Math.sin(u * 19 - wavePhase * 1.6));
+      x ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.stroke();
+  });
+}
+/* Вкус: считаем по всем лайкам, сколько треков у каждого артиста. */
+const who = t => String(t.artist || t.id).split(/\s*(?:•|,|&| i | feat\.? )\s*/i)[0].toLowerCase();
+const skips = new Map(), usedSeeds = new Set();
+function byArtist(list) { const m = new Map(); for (const t of list) { const k = who(t); m.has(k) ? m.get(k).push(t) : m.set(k, [t]); } return m; }
+// Случайный выбор разных артистов: любимые выпадают чаще, редкие тоже попадают.
+function sampleLikes(list, n) {
+  return [...byArtist(list)].filter(([k]) => (skips.get(k) || 0) < 2)
+    .map(([, ts]) => ({ ts, r: Math.random() ** (1 / Math.sqrt(ts.length)) }))
+    .sort((a, b) => b.r - a.r).slice(0, n).map(x => x.ts[Math.floor(Math.random() * x.ts.length)]);
+}
+function pickSeeds() {
+  let pool = liked().filter(t => !usedSeeds.has(t.id));
+  if (pool.length < 10) { usedSeeds.clear(); pool = liked(); }
+  const seeds = [...new Set([...sampleLikes(pool, 9), ...mixUp(pool).slice(0, 3)].map(t => t.id))];
+  seeds.forEach(id => usedSeeds.add(id));
+  return seeds;
+}
+// Не ставим одного артиста ближе, чем через три трека.
+function spread(list, before) {
+  const rest = [...list], out = [], last = before.slice(-3).map(who);
+  while (rest.length) {
+    const i = Math.max(0, rest.findIndex(t => !last.includes(who(t))));
+    const [t] = rest.splice(i, 1); out.push(t); last.push(who(t)); if (last.length > 3) last.shift();
+  }
+  return out;
+}
+function askWave(seeds) { waveWait = Date.now(); ipc({ t: 'wave', seeds, seq: ++waveSeq }); }
+let waitNext = false;
+const endless = () => waveOn() && !wave.fav;
+function refill() { if (Date.now() - waveWait > 20000) askWave(wave.track && cur ? [cur.id] : pickSeeds()); }
+function startWave() {
+  const mine = mixUp(liked());
+  waveNote = ''; waitNext = false; waveWait = 0;
+  if (!mine.length) { waveNote = 'Для волны нужны лайки: войдите и дождитесь загрузки'; return; }
+  if (waveMode === 'fav') { waveSeq++; wave = { list: mine, fav: true }; const fav = spread(mine, []); wave.list = fav; return start(fav[0], fav); }
+  wave = { list: null, heard: new Set() }; askWave(pickSeeds());
+}
+function onWave(m) {
+  if (m.seq !== waveSeq || !wave) return;
+  waveWait = 0;
+  const known = new Set(liked().map(t => t.id));
+  const taste = byArtist(liked()), count = new Map();
+  const score = t => (t.hits || 1) * 2 + Math.min((taste.get(who(t)) || []).length, 5) * .6 + Math.random() * 3 - (skips.get(who(t)) || 0) * 3;
+  let add = m.tracks.filter(t => !wave.heard.has(t.id) && !known.has(t.id) && (skips.get(who(t)) || 0) < 2)
+    .map(t => ({ t, v: score(t) })).sort((a, b) => b.v - a.v).map(x => x.t)
+    .filter(t => { const n = (count.get(who(t)) || 0) + 1; count.set(who(t), n); return n <= U.wartist; }).filter((_, i) => i < U.wcount);
+  if (waveMode === 'mix') add = mixUp([...add, ...sampleLikes(liked().filter(t => !wave.heard.has(t.id)), Math.round(add.length * U.wliked / 100))]);
+  add = spread(add, wave.list || []);
+  if (!add.length) { waveNote = m.error ? 'Волна не загрузилась: ' + m.error : 'Новых треков пока не нашлось'; if (!wave.list) wave = null; else { wave.heard = new Set([...wave.heard].slice(-100)); waveWait = Date.now() - 17000; setLoading(false); } return; }
+  for (const t of add) { wave.heard.add(t.id); t.key = t.id; }
+  if (wave.list) {
+    wave.list.push(...add); if (wave.list.orig) wave.list.orig.push(...add);
+    if (waitNext && queue === wave.list) start(add[0], queue);
+  } else { wave.list = add; start(add[0], add); }
+}
+// Волна бесконечная: ближе к концу очереди подгружаем похожее на текущий трек.
+setInterval(() => {
+  if (endless() && cur && queue.length - queue.indexOf(cur) <= 10) refill();
+}, 2000);
+$('#wgo').onclick = () => { if (waveOn()) toggle(); else if (!wave || wave.list) startWave(); };
+for (const b of document.querySelectorAll('[data-m]')) b.onclick = () => {
+  waveMode = b.dataset.m; document.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', x === b)); startWave();
+};
+
+/* ---------- Действия с плейлистами ---------- */
+const waiting = new Map();
+let reqN = 0;
+function act(a, done) {
+  if (!signed) return toast('Сначала войдите в аккаунт');
+  waiting.set(++reqN, done); ipc({ t: 'act', a: { ...a, req: reqN } });
+}
+const reload = () => setTimeout(() => ipc({ t: 'playlists' }), 1500);
+let dlgDone = null;
+function ask(title, text, value, yes, done) {
+  $('#dh').textContent = title; $('#dp').textContent = text; $('#dyes').textContent = yes;
+  const i = $('#di'); i.hidden = value === null; i.value = value || ''; dlgDone = done; $('#dlg').hidden = false;
+  (value === null ? $('#dno') : i).focus();
+}
+const closeDlg = () => { $('#dlg').hidden = true; };
+$('#dno').onclick = closeDlg;
+$('#dlg form').onsubmit = e => {
+  e.preventDefault(); const v = $('#di').value.trim();
+  if (!$('#di').hidden && !v) return;
+  closeDlg(); dlgDone(v);
+};
+function createPlaylist(t) {
+  ask('Новый плейлист', t ? 'Сразу добавим: ' + t.title : 'Он будет приватным.', '', 'Создать',
+    title => act({ op: 'create', title, video: t && t.id }, () => { toast('Плейлист «' + title + '» создан'); reload(); }));
+}
+function renamePlaylist(p) {
+  ask('Переименовать', '', p.title, 'Сохранить', title => act({ op: 'rename', playlist: p.browse, title }, () => {
+    p.title = title; paintPlaylists(playlists); reload();
+  }));
+}
+function deletePlaylist(p) {
+  ask('Удалить «' + p.title + '»?', 'Плейлист удалится из аккаунта YouTube. Вернуть его будет нельзя.', null, 'Удалить', () => act({ op: 'delete', playlist: p.browse }, () => {
+    paintPlaylists(playlists.filter(x => x.browse !== p.browse)); toast('Плейлист удалён'); reload();
+    if (page && page.id === p.browse) $('#navHome').onclick();
+  }));
+}
+
+/* ---------- Очередь ---------- */
+function enqueue(t, first) {
+  if (!cur) return start(t, [t]);
+  const wasWave = waveOn(), q = [...queue];
+  let i = q.findIndex(x => x === cur || x.id === cur.id) + 1;
+  if (!first) while (q[i] && q[i].queued) i++;
+  q.splice(i, 0, { ...t, key: 'q' + (++reqN), queued: true });
+  if (queue.orig) { q.orig = [...queue.orig]; q.orig.splice(q.orig.findIndex(x => x.id === cur.id) + 1, 0, q[i]); }
+  queue = q; if (wasWave) wave.list = q;
+  toast(first ? 'Сыграет следующим' : 'Добавлено в очередь');
+}
+function radio(t) {
+  showLyrics(false); $('#navHome').onclick();
+  waveMode = 'mix'; wave = { list: null, heard: new Set([t.id]) }; waveNote = ''; wave.track = true; start(t, [t]); wave.list = queue; askWave([t.id]);
+}
+function copy(text) {
+  const old = () => { const a = document.createElement('textarea'); a.value = text; document.body.append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); toast(ok ? 'Ссылка скопирована' : text); };
+  navigator.clipboard ? navigator.clipboard.writeText(text).then(() => toast('Ссылка скопирована'), old) : old();
+}
+
+/* ---------- Окно очереди ---------- */
+let qSig = '';
+const curIdx = () => queue.findIndex(x => cur && (x === cur || x.id === cur.id && (!cur.key || K(x) === cur.key)));
+function setQueue(q) { const w = waveOn(); queue = q; if (w) wave.list = q; }
+// Вперемешку меняет порядок самой очереди, поэтому в окне видно то, что правда будет играть.
+function reorder() {
+  if (!cur) return;
+  const orig = queue.orig || queue, rest = queue.filter(t => t.id !== cur.id);
+  const q = [cur, ...rest.filter(t => t.queued), ...mixUp(rest.filter(t => !t.queued))];
+  q.orig = orig; setQueue(q);
+}
+function paintQueue() {
+  if ($('#qp').hidden) return;
+  const i = curIdx(), from = Math.max(i, 0), list = queue.slice(from, from + 101).filter(t => !t.off);
+  const sig = (cur ? cur.id : '') + '|' + list.map(K).join();
+  if (sig === qSig) return;
+  qSig = sig;
+  const left = Math.max(0, queue.length - from - (i < 0 ? 0 : 1));
+  $('#qn').textContent = list.length ? 'ещё ' + left : '';
+  if (!list.length) { $('#qlist').textContent = 'Очередь пуста. Включите трек или «Мою волну».'; return; }
+  const head = text => { const h = document.createElement('h4'); h.textContent = text; return h; };
+  $('#qlist').replaceChildren(...list.flatMap((t, k) => {
+    const el = tag => document.createElement(tag);
+    const row = el('div'), b = el('button'), img = el('img'), tx = el('span'), n = el('b'), a = el('small');
+    const now = cur && t.id === cur.id;
+    row.className = 'qi' + (now ? ' now1' : ''); row.track = t; n.textContent = t.title; a.textContent = t.artist || '—';
+    img.alt = ''; img.loading = 'lazy'; img.onerror = () => { img.style.visibility = 'hidden'; }; if (t.cover) img.src = t.cover;
+    tx.className = 'tx'; tx.append(n, a); b.append(img, tx); b.onclick = () => start(t, queue); row.append(b);
+    if (now) { const eq = el('span'); eq.className = 'qeq'; eq.append(el('i'), el('i'), el('i')); b.append(eq); }
+    else {
+      const d = el('span'); d.className = 'd'; d.textContent = t.dur ? fmt(t.dur) : ''; b.append(d);
+      const x = el('button'); x.className = 'x'; x.textContent = '✕'; x.title = 'Убрать из очереди';
+      x.onclick = () => { const q = queue.filter(y => y !== t); q.orig = queue.orig && queue.orig.filter(y => y !== t); setQueue(q); paintQueue(); };
+      row.append(x);
+    }
+    return now ? [head('Сейчас играет'), row] : k && cur && list[k - 1].id === cur.id ? [head('Далее'), row] : [row];
+  }));
+}
+function toggleQueue(on) { $('#qp').hidden = !on; $('#qbtn').classList.toggle('on', on); qSig = ''; paintQueue(); }
+$('#qbtn').onclick = () => toggleQueue($('#qp').hidden);
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input')) return;
+  if (e.code === 'KeyQ' && !e.ctrlKey && !e.metaKey) toggleQueue($('#qp').hidden);
+  else if (e.key === 'Escape') toggleQueue(false);
+});
+setInterval(paintQueue, 500);
+
+/* ---------- Меню правой кнопки ---------- */
+const menu = $('#menu');
+let menuAt = [0, 0];
+const closeMenu = () => { menu.hidden = true; };
+function showMenu(items) {
+  menu.replaceChildren(...items.filter(Boolean).map(it => {
+    if (it === '-') return document.createElement('hr');
+    const b = document.createElement('button'); b.textContent = it[0]; b.className = it[2] || '';
+    b.onclick = e => { e.stopPropagation(); closeMenu(); it[1](); };
+    return b;
+  }));
+  menu.hidden = false;
+  menu.style.left = Math.max(6, Math.min(menuAt[0], innerWidth - menu.offsetWidth - 6)) + 'px';
+  menu.style.top = Math.max(6, Math.min(menuAt[1], innerHeight - menu.offsetHeight - 6)) + 'px';
+}
+const ownable = p => p.own || !playlists.some(x => x.own);
+function addMenu(t) {
+  showMenu([['‹ Назад', () => trackMenu(t)], ['+ Новый плейлист…', () => createPlaylist(t)], '-',
+    ...playlists.filter(ownable).map(p => [p.title, () => act({ op: 'add', playlist: p.browse, video: t.id }, () => toast('Добавлено в «' + p.title + '»'))])]);
+}
+function trackMenu(t, list) {
+  const like = likeOf(t), here = tab === 'yt' && page && t.set && playlists.find(p => p.browse === page.id && ownable(p));
+  showMenu([
+    list && ['Играть', () => start(t, list)],
+    ['Играть следующим', () => enqueue(t, true)],
+    ['Добавить в очередь', () => enqueue(t, false)],
+    ['Волна по этому треку', () => radio(t)], '-',
+    [like === 'LIKE' ? 'Убрать лайк' : 'Нравится', () => rate(t, 'LIKE')],
+    [like === 'DISLIKE' ? 'Убрать дизлайк' : 'Не нравится', () => rate(t, 'DISLIKE')],
+    ['Добавить в плейлист ›', () => addMenu(t)],
+    here && ['Убрать из этого плейлиста', () => act({ op: 'remove', playlist: here.browse, video: t.id, set: t.set }, () => {
+      page.tracks = page.tracks.filter(x => x.set !== t.set); found = found.filter(x => x.set !== t.set); applyFilter(false); toast('Трек убран');
+    }), 'bad'], '-',
+    t.artist && ['К исполнителю', () => { showLyrics(false); setTab('yt'); queries.yt = $('#q').value = t.artist.split(/ • |, | & /)[0]; document.querySelector('[data-kind=artists]').click(); }],
+    ['Скопировать ссылку', () => copy('https://music.youtube.com/watch?v=' + t.id)],
+  ]);
+}
+function cardMenu(p) {
+  const id = p.browse, list = id.startsWith('VL'), mine = playlists.find(x => x.browse === id);
+  showMenu([
+    ['Открыть', () => openPlaylist(id)],
+    !id.startsWith('UC') && ['Играть', () => openPlaylist(id, 'play')],
+    !id.startsWith('UC') && ['Играть вперемешку', () => openPlaylist(id, 'shuffle')], '-',
+    mine && ownable(mine) && ['Переименовать…', () => renamePlaylist(mine)],
+    mine && ownable(mine) && ['Удалить плейлист…', () => deletePlaylist(mine), 'bad'],
+    mine && !mine.own && ['Убрать из библиотеки', () => act({ op: 'unsave', playlist: id }, () => { paintPlaylists(playlists.filter(x => x.browse !== id)); reload(); })],
+    list && !mine && ['Сохранить в библиотеку', () => act({ op: 'save', playlist: id }, () => { toast('Сохранено'); reload(); })],
+    ['Скопировать ссылку', () => copy('https://music.youtube.com/' + (list ? 'playlist?list=' + id.slice(2) : 'browse/' + id))],
+  ]);
+}
+document.addEventListener('contextmenu', e => {
+  if (e.target.matches('input,textarea')) return;
+  e.preventDefault(); closeMenu();
+  if (!$('#dlg').hidden || !$('#cfg').hidden) return;
+  menuAt = [e.clientX, e.clientY];
+  const qi = e.target.closest('.qi');
+  if (qi) return trackMenu(qi.track, queue);
+  const row = e.target.closest('.row'), side = e.target.closest('#side button'), t = row && row.track;
+  if (t && t.browse) cardMenu(t);
+  else if (t && t.id && !t.off) trackMenu(t, view.filter(x => x.id && !x.off));
+  else if (side && side.pl) cardMenu(side.pl);
+  else if (e.target.closest('#side')) showMenu([['Новый плейлист…', () => createPlaylist()], ['Обновить плейлисты', () => ipc({ t: 'playlists' })]]);
+  else if (e.target.closest('.now') && cur) trackMenu(cur);
+  else showMenu([['Моя волна', () => { $('#navHome').onclick(); startWave(); }], [playing ? 'Пауза' : 'Играть', toggle], ['Новый плейлист…', () => createPlaylist()], signed && ['Обновить лайки', () => $('#sync').onclick()], ['Настройки', () => $('#gear').onclick()]]);
+});
+document.addEventListener('pointerdown', e => { if (!menu.contains(e.target)) closeMenu(); }, true);
+window.addEventListener('blur', closeMenu); window.addEventListener('resize', closeMenu);
+document.addEventListener('wheel', e => { if (!menu.contains(e.target)) closeMenu(); }, { passive: true });
+// Пока открыто меню или диалог, клавиши плеера не срабатывают.
+document.addEventListener('keydown', e => {
+  if (menu.hidden && $('#dlg').hidden) return;
+  e.stopPropagation();
+  if (e.key === 'Escape') { closeMenu(); closeDlg(); }
+}, true);
+$('#newpl').onclick = () => createPlaylist();
+
+/* ---------- Лайки и дизлайки ---------- */
+const ratings = new Map();
+const likeOf = t => ratings.get(t.id) || (tracks.some(x => x.id === t.id) ? 'LIKE' : t.like || 'INDIFFERENT');
+function paintRate(el) { if (!el.track.id) return; const r = likeOf(el.track); for (const b of el.querySelectorAll('[data-r]')) b.classList.toggle('on', b.dataset.r === r); }
+function paintRates() {
+  for (const el of rows.values()) paintRate(el);
+  const r = cur ? likeOf(cur) : '';
+  $('#like').classList.toggle('on', r === 'LIKE'); $('#dislike').classList.toggle('on', r === 'DISLIKE');
+}
+const pending = new Map();
+function rate(t, target) {
+  if (!signed) return toast('Войдите в аккаунт, чтобы ставить лайки');
+  if (pending.has(t.id)) return;
+  const prev = likeOf(t), next = prev === target ? 'INDIFFERENT' : target;
+  pending.set(t.id, { t, prev }); ratings.set(t.id, next); paintRates();
+  ipc({ t: 'rate', id: t.id, status: next });
+  if (next === 'DISLIKE' && cur && cur.id === t.id) advance(1, false);
+}
+// Перерисовываем список на том же месте прокрутки.
+function refreshList() { const top = scroller.scrollTop; applyFilter(false); scroller.scrollTop = top; paint(); }
+const undone = new Map();
+let undoTimer;
+function undoToast(t, at) {
+  const box = $('#undo'), el = (tag, cls, text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+  const img = el('img', ''), tx = el('span', 'tx'), btn = el('button', 'pill red', 'Отменить'), bar = el('i', '');
+  img.alt = ''; if (t.cover) img.src = t.cover;
+  tx.append(el('b', '', 'Лайк убран'), el('small', '', t.title));
+  const hide = () => { clearTimeout(undoTimer); box.classList.remove('on'); };
+  btn.onclick = () => { hide(); undone.set(t.id, at); rate(t, 'LIKE'); };
+  box.replaceChildren(img, tx, btn, bar);
+  clearTimeout(undoTimer); void box.offsetWidth; box.classList.add('on'); undoTimer = setTimeout(hide, 5000);
+}
+function rated(m) {
+  const p = pending.get(m.id); if (!p) return;
+  pending.delete(m.id);
+  if (!m.ok) { ratings.set(m.id, p.prev); toast('Оценка не сохранилась: ' + m.error); }
+  else {
+    const at = tracks.findIndex(x => x.id === m.id);
+    if (m.status !== 'LIKE') {
+      tracks = tracks.filter(x => x.id !== m.id);
+      if (page && page.id === 'VLLM') { page.tracks = page.tracks.filter(x => x.id !== m.id); found = found.filter(x => x.id !== m.id); }
+      if (at >= 0) undoToast(p.t, at);
+    } else if (at < 0) { tracks = [...tracks]; tracks.splice(undone.get(m.id) ?? 0, 0, { ...p.t, key: m.id }); undone.delete(m.id); }
+    refreshList();
+    ipc({ t: 'save', tracks }); updateCount();
+  }
+  paintRates();
+}
+$('#like').onclick = () => { if (cur) rate(cur, 'LIKE'); };
+$('#dislike').onclick = () => { if (cur) rate(cur, 'DISLIKE'); };
+
+/* ---------- Текст песни: LRCLIB, запасной вариант YouTube Music ---------- */
+let lyrOpen = false, lines = null, active = -1, lyrFor = '', scrolledAt = 0;
+const lyrCache = new Map(), ytWait = new Map(), box = $('#lyr');
+const norm = x => String(x || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+function parseLrc(text) {
+  const out = [];
+  for (const row of text.split('\n')) {
+    const marks = [...row.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+    const words = row.replace(/\[[^\]]*\]/g, '').trim();
+    for (const m of marks) out.push({ t: +m[1] * 60 + +m[2], text: words });
+  }
+  out.sort((a, b) => a.t - b.t);
+  return out.length > 1 && new Set(out.map(l => l.t)).size > out.length / 2 ? out : null;
+}
+async function lrclib(t) {
+  let title = t.title.replace(/\s*[(\[][^)\]]*(official|video|audio|lyric|клип|премьера)[^)\]]*[)\]]/gi, '').trim();
+  let artist = t.artist.split(/ • |, | & /)[0];
+  const ask = async params => {
+    const r = await fetch('https://lrclib.net/api/search?' + new URLSearchParams(params), { signal: AbortSignal.timeout(7000) });
+    return r.ok ? r.json() : [];
+  };
+  let list = await ask({ track_name: title, artist_name: artist });
+  if (!list.length) list = (await ask({ q: artist + ' ' + title })).filter(x => norm(x.trackName) && (norm(title).includes(norm(x.trackName)) || norm(x.trackName).includes(norm(title))));
+  // Тайминги берём только от записи той же длины, иначе текст «уедет».
+  const same = x => !t.dur || Math.abs(x.duration - t.dur) <= 2;
+  const synced = list.filter(x => x.syncedLyrics && same(x)).sort((a, b) => Math.abs(a.duration - t.dur) - Math.abs(b.duration - t.dur))[0];
+  const plain = list.find(x => x.plainLyrics);
+  return { synced: synced ? parseLrc(synced.syncedLyrics) : null, plain: plain ? plain.plainLyrics : '' };
+}
+function fromYt(id) {
+  return new Promise(done => { ytWait.set(id, done); ipc({ t: 'lyrics', id }); setTimeout(() => done({}), 9000); });
+}
+// Ручная поправка на случай, если тайминги в источнике сдвинуты.
+const offsets = new Map();
+function paintOffset() { const v = offsets.get(lyrFor) || 0; $('#off').textContent = (v > 0 ? '+' : '') + v + ' с'; }
+function shift(d) { offsets.set(lyrFor, (offsets.get(lyrFor) || 0) + d); active = -1; scrolledAt = 0; paintOffset(); }
+$('#early').onclick = () => shift(0.5); $('#later').onclick = () => shift(-0.5);
+async function loadLyrics() {
+  $('#sync2').hidden = true;
+  if (!lyrOpen) return;
+  const t = cur;
+  lines = null; active = -1; lyrFor = t ? t.id : ''; box.className = 'lyr plain'; box.scrollTop = 0; $('#lyrsrc').textContent = '';
+  const say = msg => { const p = document.createElement('p'); p.textContent = msg; box.replaceChildren(p); };
+  if (!t) return say('Включите песню, и здесь появится её текст.');
+  say('Ищу текст…');
+  let res = lyrCache.get(t.id);
+  if (!res) {
+    const b = await fromYt(t.id);
+    if (b.synced) res = { synced: b.synced, src: 'YouTube Music' };
+    else {
+      const a = await lrclib(t).catch(() => ({}));
+      res = a.synced ? { synced: a.synced, src: 'LRCLIB' } : { plain: a.plain || b.plain || '', src: a.plain ? 'LRCLIB' : 'YouTube Music' };
+    }
+    if (res.synced || res.plain) lyrCache.set(t.id, res);
+  }
+  if (lyrFor !== t.id || !lyrOpen) return;
+  $('#sync2').hidden = !res.synced; paintOffset();
+  if (!res.synced) {
+    if (!res.plain) return say('Текст этой песни не найден.');
+    $('#lyrsrc').textContent = res.src + ', без подсветки: таймингов для этой песни нет';
+    return say(res.plain);
+  }
+  $('#lyrsrc').textContent = res.src + '. Нажмите на строку, чтобы перемотать';
+  box.className = 'lyr'; lines = res.synced;
+  box.replaceChildren(...lines.map(l => {
+    const b = document.createElement('button'), sp = document.createElement('span');
+    sp.textContent = l.text || '♪'; b.append(sp); b.onclick = () => { scrolledAt = 0; seekTo(l.t - (offsets.get(lyrFor) || 0)); }; return b;
+  }));
+}
+function karaoke() {
+  if (!lyrOpen || !lines || !cur || cur.id !== lyrFor) return;
+  const pos = curPos() + 0.15 + (offsets.get(lyrFor) || 0);
+  let i = -1; while (i + 1 < lines.length && lines[i + 1].t <= pos) i++;
+  if (i !== active) {
+    active = i;
+    [...box.children].forEach((el, k) => { el.classList.toggle('act', k === i); el.classList.toggle('past', k < i); });
+    const el = box.children[Math.max(i, 0)];
+    if (el && Date.now() - scrolledAt > 3500) box.scrollTo({ top: el.offsetTop - box.clientHeight * 0.38, behavior: 'smooth' });
+  }
+  if (i < 0) return;
+  // LRC даёт время начала строки, заливку внутри строки оцениваем по её длине.
+  const l = lines[i], gap = (lines[i + 1] ? lines[i + 1].t : l.t + 6) - l.t;
+  const len = Math.max(0.3, l.end > l.t ? l.end - l.t : Math.min(gap, 1.2 + l.text.length * 0.11));
+  box.children[i].style.setProperty('--p', Math.min(100, (pos - l.t) / len * 100) + '%');
+}
+for (const ev of ['wheel', 'pointerdown']) box.addEventListener(ev, () => { scrolledAt = Date.now(); }, { passive: true });
+function showLyrics(on) {
+  lyrOpen = on; $('#lyrbtn').classList.toggle('on', on);
+  $('#browse').style.display = on ? 'none' : 'contents';
+  $('#lyrview').style.display = on ? 'contents' : 'none';
+  if (on) loadLyrics(); else paint();
+}
+$('#lyrbtn').onclick = () => showLyrics(!lyrOpen); $('#lyrclose').onclick = () => showLyrics(false);
+
+/* ---------- Настройки и клавиши ---------- */
+let cfg = { binds: {} }, failed = [], capture = null;
+const actions = { pause: toggle, next: () => advance(1, false), prev: prevPress };
+const keyName = k => k ? k.replace(/Key|Digit/g, '').replace('Control', 'Ctrl').replace('Super', 'Win').replace('MediaPlayPause', 'Play/Pause').replace('MediaTrackNext', 'Медиа: вперёд').replace('MediaTrackPrevious', 'Медиа: назад') : 'не назначено';
+function combo(e) {
+  const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(Boolean);
+  if (/^(Control|Alt|Shift|Meta|OS)/.test(e.code) || !e.code) return '';
+  return mods.length || /^(F\d+$|Media|Numpad|End$|Home$|PageUp$|PageDown$|Insert$|Pause$|ScrollLock$)/.test(e.code) ? [...mods, e.code].join('+') : '';
+}
+function paintCfg() {
+  for (const b of document.querySelectorAll('[data-bind]')) {
+    const a = b.dataset.bind;
+    b.textContent = capture === a ? 'Нажмите клавиши…' : keyName(cfg.binds[a]) + (failed.includes(a) ? ' (занято)' : '');
+  }
+  const on = cfg.discord !== false;
+  $('#dtoggle').textContent = on ? 'Включено' : 'Выключено'; $('#dtoggle').classList.toggle('on', on);
+}
+const saveCfg = () => { ipc({ t: 'settings', settings: cfg }); lastPresence = ''; paintCfg(); };
+function stopCapture() { capture = null; ipc({ t: 'capture', on: false }); paintCfg(); }
+for (const b of document.querySelectorAll('[data-bind]')) b.onclick = () => { capture = b.dataset.bind; ipc({ t: 'capture', on: true }); b.blur(); paintCfg(); };
+let autoOn = false;
+$('#atoggle').onclick = () => ipc({ t: 'autostart', on: !autoOn });
+$('#gear').onclick = () => { ipc({ t: 'autostart' }); $('#cfg').hidden = false; paintCfg(); };
+$('#cfgclose').onclick = () => { if (capture) stopCapture(); $('#cfg').hidden = true; };
+$('#defaults').onclick = () => { capture = null; cfg.binds = { pause: 'MediaPlayPause', next: 'MediaTrackNext', prev: 'MediaTrackPrevious' }; saveCfg(); };
+$('#dtoggle').onclick = () => { cfg.discord = cfg.discord === false; saveCfg(); };
+// Перехватываем раньше остальных обработчиков.
+window.addEventListener('keydown', e => {
+  if (capture) {
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === 'Escape') return stopCapture();
+    const k = e.key === 'Delete' || e.key === 'Backspace' ? '' : combo(e);
+    if (!k && e.key !== 'Delete' && e.key !== 'Backspace') return;
+    for (const a in cfg.binds) if (k && cfg.binds[a] === k) cfg.binds[a] = '';
+    cfg.binds[capture] = k; capture = null; return saveCfg();
+  }
+  if (!$('#cfg').hidden) { e.stopPropagation(); if (e.key === 'Escape') $('#cfgclose').onclick(); return; }
+  const c = combo(e), a = c && Object.keys(actions).find(x => cfg.binds[x] === c);
+  if (a) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) actions[a](); }
+}, true);
+
+/* ---------- Статус в Discord ---------- */
+let lastPresence = '', sentAt = 0;
+setInterval(() => {
+  let activity = null, sig = 'off';
+  if (cfg.discord !== false && cur && playing) {
+    const from = Math.round(Date.now() - curPos() * 1000), cover = (cur.big || cur.cover || '').replace('w600-h600', 'w512-h512');
+    const text = x => String(x || '—').padEnd(2, ' ').slice(0, 128);
+    activity = { type: 2, details: text(cur.title), state: text(cur.artist), timestamps: { start: from } };
+    if (dur()) activity.timestamps.end = from + Math.round(dur() * 1000);
+    if (/^https:/.test(cover) && cover.length <= 256) activity.assets = { large_image: cover, large_text: text(cur.album || cur.title) };
+    activity.buttons = [{ label: 'Слушать', url: 'https://music.youtube.com/watch?v=' + encodeURIComponent(cur.id) }];
+    sig = cur.id + ':' + Math.round(from / 4000) + ':' + Math.round(dur());
+  }
+  if (sig === lastPresence && Date.now() - sentAt < 20000) return;
+  lastPresence = sig; sentAt = Date.now(); ipc({ t: 'presence', activity });
+}, 1500);
+
+/* ---------- Окно ---------- */
+document.addEventListener('mousedown', e => {
+  if (e.button !== 0) return;
+  if (e.target.dataset.d) { e.preventDefault(); ipc({ t: 'resize', d: e.target.dataset.d }); }
+  else if (e.target.hasAttribute('data-drag')) { e.preventDefault(); ipc({ t: e.detail === 2 ? 'max' : 'drag' }); }
+});
+$('#wmin').onclick = () => ipc({ t: 'min' }); $('#wmax').onclick = () => ipc({ t: 'max' }); $('#wclose').onclick = () => ipc({ t: 'close' });
+
+/* ---------- Плеер ---------- */
+const dates = new Map();
+function paintArtist() {
+  const d = dates.get(cur.id);
+  $('#artist').textContent = (cur.artist || '—') + (d ? ' · ' + d : '');
+}
+let shown = 'A';
+function setCover(url) {
+  const bgs = { A: $('#bgA'), B: $('#bgB') }, imgs = { A: $('#imgA'), B: $('#imgB') };
+  const next = shown === 'A' ? 'B' : 'A', prev = shown;
+  if (!url) { for (const k of 'AB') { imgs[k].classList.remove('show'); bgs[k].classList.remove('on'); } return; }
+  const im = imgs[next];
+  im.onload = () => {
+    im.classList.add('show'); imgs[prev].classList.remove('show');
+    bgs[next].style.backgroundImage = 'url("' + url + '")'; bgs[next].classList.add('on'); bgs[prev].classList.remove('on');
+    shown = next;
+  };
+  im.src = url;
+}
+function setNow(t) {
+  for (const id of ['title', 'artist']) { const e = $('#' + id); e.classList.remove('swap'); void e.offsetWidth; e.classList.add('swap'); }
+  $('#title').textContent = t.title; paintArtist(); if (!dates.has(t.id)) ipc({ t: 'released', id: t.id }); $('#td').textContent = fmt(t.dur);
+  document.title = t.title + ' · valplayer'; setCover(t.big || t.cover || ''); paintRates(); loadLyrics();
+}
+function setPlaying(p) {
+  playing = p; $('#pp').classList.toggle('playing', p); $('#cover').classList.toggle('playing', p);
+  $('#now').classList.toggle('playing-now', p); $('#lib').classList.toggle('playing-now', p);
+}
+function setLoading(l) { $('#pp').classList.toggle('loading', l); }
+function start(t, list, back) {
+  if (!t || t.off) return;
+  if (!back && cur && cur.id !== t.id) { played.push({ t: cur, list: queue }); if (played.length > 100) played.shift(); }
+  // Пропуск в первые 30 секунд волны: этого артиста будет меньше.
+  if (!back && cur && cur.id !== t.id && waveOn() && curPos() < 30) skips.set(who(cur), (skips.get(who(cur)) || 0) + 1);
+  waitNext = false; resume = null; seekAt = 0; delete t.queued; const fresh = list !== queue, w = !!wave && wave.list === list; queue = list; cur = t;
+  if (shuffle && fresh && !back) { reorder(); if (w) wave.list = queue; }
+  seen = false; done = false; userPaused = false; stuck = 0; startedAt = performance.now(); st = { pos: 0, dur: t.dur || 0, at: performance.now(), paused: false };
+  ipc({ t: 'play', id: t.id }); setTimeout(() => ipc({ t: 'volume', v: vol }), 700);
+  setNow(t); setPlaying(true); setLoading(true); markCurrent();
+}
+function advance(d, auto) {
+  if (!queue.length) return;
+  if (auto && repeat === 2 && cur) return start(cur, queue);
+  if (!queue.some(t => !t.off)) return;
+  let i = queue.findIndex(t => cur && (t === cur || t.id === cur.id && (!cur.key || K(t) === cur.key)));
+  {
+    i += d;
+    if (i >= queue.length && endless()) { // волна бесконечная: в начало не возвращаемся, ждём новые треки
+      waitNext = true; done = true; ipc({ t: 'pause' }); setPlaying(false); setLoading(true); refill(); return;
+    }
+    if (i >= queue.length) { if (auto && repeat === 0) { done = true; setPlaying(false); return; } i = 0; }
+    if (i < 0) i = queue.length - 1;
+    for (let k = 0; k < queue.length && queue[i].off; k++) i = (i + d + queue.length) % queue.length;
+  }
+  start(queue[i], queue);
+}
+function toggle() {
+  if (!cur) { const list = view.filter(x => x.id && !x.off); if (list.length) start(list[0], list); return; }
+  if (waitNext && endless()) return refill();
+  if (resume) return playResume();
+  if (done) return start(cur, queue);
+  userPaused = playing;
+  if (playing) { st = { ...st, pos: curPos(), at: performance.now(), paused: true }; ipc({ t: 'pause' }); setPlaying(false); }
+  else { st = { ...st, at: performance.now(), paused: false }; ipc({ t: 'resume' }); setPlaying(true); }
+}
+function seekTo(t) { if (resume) { resume.pos = Math.max(0, t); st = { ...st, pos: resume.pos }; return; } if (done) start(cur, queue); t = Math.max(0, t); ipc({ t: 'seek', v: t }); st = { ...st, pos: t, at: performance.now() }; }
+$('#pp').onclick = toggle; $('#next').onclick = () => advance(1, false);
+const played = [];
+let lastPrev = -1e9;
+function prevPress() {
+  if (!cur) return;
+  if (performance.now() - lastPrev > 3000) { lastPrev = performance.now(); return seekTo(0); }
+  lastPrev = -1e9;
+  const p = played.pop();
+  if (p) { start(p.t, queue.includes(p.t) ? queue : p.list, true); } else advance(-1, false);
+}
+$('#prev').onclick = prevPress;
+$('#shuf').onclick = e => { shuffle = !shuffle; e.currentTarget.classList.toggle('on', shuffle); if (shuffle) reorder(); else if (queue.orig) setQueue(queue.orig); };
+$('#rep').onclick = e => {
+  repeat = (repeat + 1) % 3; e.currentTarget.classList.toggle('on', repeat > 0);
+  $('#repP').setAttribute('d', repeat === 2 ? 'M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2zm-4-2V9h-1l-2 1v1h1.5v4z' : 'M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z');
+};
+
+/* Слайдеры (перемотка и громкость) */
+function slider(el, fill, knob, onMove, onCommit) {
+  const apply = f => { fill.style.transform = 'scaleX(' + f + ')'; knob.style.left = (f * el.clientWidth) + 'px'; };
+  const at = e => { const r = el.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); };
+  el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); el.classList.add('drag'); drag = el; const f = at(e); onMove(f); apply(f); });
+  el.addEventListener('pointermove', e => { if (drag === el) { const f = at(e); onMove(f); apply(f); } });
+  el.addEventListener('pointerup', e => { if (drag === el) { drag = null; el.classList.remove('drag'); onCommit(at(e)); } });
+  el.addEventListener('pointercancel', () => { drag = null; el.classList.remove('drag'); });
+  return apply;
+}
+const dur = () => st.dur || (cur && cur.dur) || 0;
+const curPos = () => st.paused ? st.pos : Math.min(dur() || 1e9, st.pos + (performance.now() - st.at) / 1000);
+const applySeek = slider($('#seek'), $('#fill'), $('#knob'), f => { $('#tc').textContent = fmt(f * dur()); }, f => { if (cur) seekTo(f * dur()); });
+const applyVol = slider($('#vol'), $('#vfill'), $('#vknob'), f => { vol = f; ipc({ t: 'volume', v: f }); }, () => {});
+function frame() {
+  if (cur && drag !== $('#seek')) { const p = curPos(), d = dur(); applySeek(d ? Math.min(1, p / d) : 0); $('#tc').textContent = fmt(p); $('#td').textContent = fmt(d); }
+  karaoke(); waveFrame(performance.now());
+  // Окно не в фокусе (например, идёт игра): обновляемся редко. Иначе около 30 кадров в секунду.
+  const calm = document.hidden || !document.hasFocus();
+  document.body.classList.toggle('calm', calm);
+  if (calm) setTimeout(frame, lyrOpen ? 200 : 1000); else setTimeout(() => requestAnimationFrame(frame), 25);
+}
+
+// Страховка: трек дошёл до конца, а сообщение об этом не пришло.
+setInterval(() => {
+  const over = cur && !done && !userPaused && (seen || performance.now() - startedAt > 5000) && st.dur > 0 && curPos() >= st.dur - 0.7;
+  stuck = over ? stuck + 1 : 0;
+  if (stuck >= 3) { stuck = 0; advance(1, true); }
+}, 500);
+
+/* ---------- Запоминаем очередь и место в треке ---------- */
+let resume = null, seekAt = 0, savedQ = '';
+function playResume() { const { pos } = resume; start(cur, queue, true); seekAt = pos; }
+function saveSession() {
+  if (!cur) return;
+  const from = Math.max(0, curIdx() - 100), q = queue.slice(from, from + 1000), sig = q.map(K).join();
+  ipc({ t: 'session', s: { cur: K(cur), id: cur.id, pos: resume ? resume.pos : done ? 0 : curPos(), vol, shuffle, repeat, waveMode, wave: waveOn() }, q: sig !== savedQ ? q : null });
+  savedQ = sig;
+}
+setInterval(saveSession, 3000);
+function restore_(m) {
+  const s = m.s, q = m.q;
+  if (cur || !s || !Array.isArray(q)) return;
+  const t = q.find(x => K(x) === s.cur) || q.find(x => x.id === s.id);
+  if (!t) return;
+  queue = q; cur = t; vol = s.vol ?? vol; applyVol(vol);
+  if (s.shuffle) { shuffle = true; $('#shuf').classList.add('on'); }
+  for (let i = 0; i < (s.repeat || 0); i++) $('#rep').click();
+  waveMode = s.waveMode || 'mix';
+  document.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', x.dataset.m === waveMode));
+  if (s.wave) wave = { list: queue, fav: waveMode === 'fav', heard: new Set(q.map(x => x.id)) };
+  resume = { pos: s.pos || 0, auto: m.auto }; userPaused = true;
+  st = { pos: resume.pos, dur: t.dur || 0, at: performance.now(), paused: true };
+  setNow(t);
+}
+
+/* ---------- Сообщения от Rust ---------- */
+window.__valUi = m => {
+  switch (m.t) {
+    case 'library':
+      tracks = m.tracks || []; ratings.clear(); syncing = false; $('#sync').classList.remove('spin');
+      if (tab === 'likes') applyFilter(true); markCurrent(); paintRates();
+      break;
+    case 'auth':
+      signed = !!m.loggedIn; $('#acc').hidden = signed; $('#accline').hidden = !signed; $('#sync').hidden = !signed;
+      if (signed && !tracks.length) { syncing = true; $('#sync').classList.add('spin'); }
+      if (signed) ipc({ t: 'playlists' }); else { wave = null; paintPlaylists([]); }
+      showEmpty(); if (resume && resume.auto) playResume(); break;
+    case 'playlists': paintPlaylists(m.items); if (m.error) toast('Плейлисты не загрузились: ' + m.error); break;
+    case 'wave': onWave(m); break;
+    case 'session': restore_(m); break;
+    case 'released': if (m.text) dates.set(m.id, m.text); if (cur && cur.id === m.id) paintArtist(); break;
+    case 'done': { const f = waiting.get(m.req); waiting.delete(m.req); if (!m.ok) toast('Не получилось: ' + m.error); else if (f) f(); break; }
+    case 'progress': syncing = true; if (tab === 'likes') $('#count').textContent = 'Загружаю лайки… ' + m.n; $('#sync').classList.add('spin'); showEmpty(); break;
+    case 'state':
+      if (!cur || done || resume || m.ad) break;
+      if (m.id) {
+        if (m.id === cur.id) seen = true;
+        else {
+          // Сайт ушёл на свой трек: если наш доигрывал, включаем следующий из нашей очереди.
+          if (seen && dur() && curPos() > dur() - 6) advance(1, true);
+          else if (seen && !m.paused) ipc({ t: 'pause' });
+          break;
+        }
+      }
+      if (!m.paused && m.pos > 0) setLoading(false);
+      st = { pos: m.pos, dur: m.dur || cur.dur || 0, at: performance.now(), paused: m.paused };
+      if (seen) setPlaying(!m.paused);
+      if (seekAt && seen && m.pos > 0) { seekTo(seekAt); seekAt = 0; }
+      break;
+    case 'ended': if (cur && m.id === cur.id) advance(1, true); break;
+    case 'results':
+      if (m.seq !== seq) break;
+      searching = false; found = m.items; if (tab === 'yt') applyFilter(true);
+      if (m.error) toast('Поиск не удался: ' + m.error); break;
+    case 'page':
+      if (m.seq !== seq) break;
+      searching = false; page = m; pageTitle = m.title;
+      ptab = (TABS.find(([k]) => tabItems(k).length) || TABS[0])[0]; found = m.artist ? tabItems(ptab) : m.tracks; if (tab === 'yt') applyFilter(true);
+      if (m.error) toast('Страница не открылась: ' + m.error);
+      if (autoplay) {
+        const list = m.tracks.filter(t => t.id && !t.off);
+        if (list.length) { if (autoplay === 'shuffle' && !shuffle) $('#shuf').click(); start(list[autoplay === 'shuffle' ? Math.floor(Math.random() * list.length) : 0], list); }
+        autoplay = '';
+      }
+      break;
+    case 'settings': cfg = { binds: {}, ...m.settings }; failed = m.failed; paintCfg(); loadLook(); break;
+    case 'hotkey': actions[m.action](); break;
+    case 'autostart': autoOn = m.on; $('#autoline').hidden = !m.supported; $('#atoggle').textContent = m.on ? 'Включено' : 'Выключено'; $('#atoggle').classList.toggle('on', m.on); break;
+    case 'discord': $('#dstat').textContent = m.msg; break;
+    case 'rated': rated(m); break;
+    case 'lyrics': { const f = ytWait.get(m.id); if (f) f(m); break; }
+    case 'error': syncing = false; setLoading(false); $('#sync').classList.remove('spin'); updateCount(); toast(m.msg); showEmpty(); break;
+  }
+};
+
+$('#sync').onclick = () => { if (syncing) return; syncing = true; $('#sync').classList.add('spin'); $('#count').textContent = 'Загружаю лайки…'; ipc({ t: 'sync' }); ipc({ t: 'playlists' }); showEmpty(); };
+$('#acc').onclick = () => ipc({ t: 'login' });
+$('#logout').onclick = () => { $('#cfg').hidden = true; ipc({ t: 'logout' }); };
+$('#login').onclick = () => ipc({ t: 'login' });
+document.addEventListener('keydown', e => {
+  const typing = e.target === $('#q');
+  if (e.code === 'KeyL' && !typing) return showLyrics(!lyrOpen);
+  if (e.key === '/' && !typing) { e.preventDefault(); showLyrics(false); $('#q').focus(); return; }
+  if (e.key === 'Escape') { $('#q').blur(); showLyrics(false); return; }
+  if (typing) return;
+  if (e.code === 'Space') { e.preventDefault(); toggle(); }
+  else if (e.key === 'ArrowRight') { e.shiftKey ? advance(1, false) : cur && seekTo(curPos() + 5); }
+  else if (e.key === 'ArrowLeft') { e.shiftKey ? prevPress() : cur && seekTo(curPos() - 5); }
+});
+
+/* ---------- Оформление ---------- */
+// [ключ, подпись, значение по умолчанию, варианты | [мин, макс]]
+const LOOK = [
+  'Цвета', ['accent','Акцент','#e5112b'], ['accent2','Второй акцент','#ff3b4e'], ['bg','Фон','#050102'], ['panel','Панели и меню','#1c060b'], ['text','Текст','#f6ecec'], ['mut','Приглушённый текст','#9c8387'],
+  'Фон', ['bgmode','Что на фоне','cover',{cover:'Обложка',image:'Своя картинка',none:'Ничего'}], ['bgop','Яркость фона, %',38,[0,100]], ['bgblur','Размытие',16,[0,40]],
+  'Шрифт и размеры', ['font','Шрифт (название из системы)','Segoe UI'], ['fsize','Текст',14,[11,18]], ['tsize','Название трека',15,[12,24]], ['lsize','Текст песни',32,[18,60]], ['row','Высота строки',64,[52,96]], ['radius','Скругление',14,[0,28]],
+  'Раскладка', ['player','Плеер','bottom',{bottom:'Снизу',top:'Сверху'}], ['side','Боковая панель','left',{left:'Слева',right:'Справа',none:'Скрыта'}], ['sidew','Ширина панели',230,[160,340]], ['barh','Высота плеера',98,[84,150]],
+  'Обложка', ['shape','Форма','square',{square:'Квадрат',round:'Круг',vinyl:'Пластинка'}], ['csize','Размер',66,[44,110]],
+  'Волна', ['wh','Высота блока',168,[90,320]], ['lines','Линий',4,[0,4]], ['thick','Толщина',3,[1,8]], ['amp','Размах, %',100,[20,180]], ['speed','Скорость, %',100,[20,300]], ['blobs','Пятна',true], ['wcount','Новых треков за раз',30,[10,60]], ['wliked','Доля любимых к новым, %',50,[0,150]], ['wartist','Треков одного артиста',2,[1,5]],
+  'Что показывать', ['logo','Логотип',true], ['wave','Блок волны',true], ['covers','Обложки в списках',true], ['dur','Длительность',true], ['rates','Лайки в списке и плеере',true], ['shuf','Кнопка «Вперемешку»',true], ['rep','Кнопка «Повтор»',true], ['anim','Анимации',true],
+  'Свой CSS', ['css','','']
+];
+const PRESETS = { 'Вино': {}, 'Океан': {accent:'#1488e5',accent2:'#35c6ff',bg:'#02060b',panel:'#07182a',mut:'#8397a8'}, 'Лес': {accent:'#1fa35b',accent2:'#4be38f',bg:'#020704',panel:'#0a1c11',mut:'#86a090'}, 'Неон': {accent:'#b517ff',accent2:'#00f0ff',bg:'#07020d',panel:'#190828'}, 'Светлая': {accent:'#d9213a',accent2:'#b5142b',bg:'#f6f1f1',panel:'#ffffff',text:'#1c1214',mut:'#75676a'}, 'Графит': {accent:'#8a8a8a',accent2:'#cfcfcf',bg:'#0b0b0c',panel:'#1b1b1d',mut:'#8d8d92'} };
+const DEF = Object.fromEntries(LOOK.filter(Array.isArray).map(f => [f[0], f[2]]));
+let U = { ...DEF, image: '' }, lookTimer;
+const style = document.head.appendChild(document.createElement('style'));
+function applyLook() {
+  const off = (k, sel) => U[k] ? '' : sel + '{display:none!important}';
+  const top = U.player === 'top', right = U.side === 'right', none = U.side === 'none';
+  const sw = none ? '0px' : U.sidew + 'px', cols = right ? 'minmax(0,1fr) ' + sw : sw + ' minmax(0,1fr)';
+  const h = U.barh + (top ? 30 : 0), r = top ? 2 : 1;
+  const font = '"' + String(U.font).replace(/["\\;{}<]/g, '') + '",system-ui,sans-serif';
+  style.textContent = `:root{--red:${U.accent};--red2:${U.accent2};--bg:${U.bg};--wine:${U.panel};--text:${U.text};--mut:${U.mut}}
+html,body{font-size:${U.fsize}px;font-family:${font}}.title,.logo,.card h3{font-family:${font}}
+main{grid-template-columns:${cols}!important;grid-template-rows:${top ? h + 'px minmax(0,1fr)' : 'minmax(0,1fr) ' + h + 'px'}}
+#side{grid-area:${r}/${right ? 2 : 1}}.lib{grid-area:${r}/${right ? 1 : 2}}.now{grid-area:${3 - r}/1/${4 - r}/3${top ? ';padding-top:34px;border-top:0' : ''}}
+${top ? '#qp{top:' + h + 'px;bottom:0}.toast,#undo{bottom:14px}.logo{left:18px}' : '#qp{bottom:' + h + 'px}.toast,#undo{bottom:' + (h + 14) + 'px}'}
+.now .cover{width:${U.csize}px;border-radius:${U.shape === 'square' ? U.radius * .7 + 'px' : '50%'}}
+${U.shape === 'vinyl' ? '.cover.playing{animation:spin 8s linear infinite}.cover::after{content:"";position:absolute;inset:42%;border-radius:50%;background:var(--bg)}' : ''}
+.title{font-size:${U.tsize}px}.lyr p,.lyr button{font-size:${U.lsize}px}
+.row{height:${U.row}px}.ri,.hit,.qi,#side button,#menu,.ask{border-radius:${U.radius}px}#wave{border-radius:${U.radius * 1.5}px;height:${U.wh}px}.pill,.search input{border-radius:${U.radius * 2}px}
+.bg{filter:blur(${U.bgblur}px) saturate(1.4)}.bg.on{opacity:${U.bgmode === 'cover' ? U.bgop / 100 : 0}}
+${U.bgmode === 'image' && /^data:image\/jpeg;base64,[\w+\/=]+$/.test(U.image) ? '.shade{background:linear-gradient(color-mix(in srgb,var(--bg) ' + (100 - U.bgop) + '%,transparent),var(--bg) 140%),url(' + U.image + ') center/cover}' : ''}
+${off('logo', '.logo')}${off('wave', '#wave')}${off('blobs', '#wave i')}${off('covers', '.row img,.qi img')}${U.covers ? '' : '.ri{grid-template-columns:0 minmax(0,1fr) auto 46px}'}${off('dur', '.row .d,.qi .d')}${off('rates', '.row .acts,.acting .rate')}${off('shuf', '#shuf')}${off('rep', '#rep')}
+${none ? '#side{display:none}' : ''}${U.anim ? '' : '*,*::before,*::after{animation:none!important;transition:none!important}'}
+${U.css}`;
+  if (ROW !== U.row) { ROW = U.row; render(false); }
+  waveDrawn = '';
+}
+function loadLook() { U = { ...DEF, image: '', ...cfg.ui }; applyLook(); }
+function setLook(patch) { Object.assign(U, patch); cfg.ui = { ...U }; applyLook(); clearTimeout(lookTimer); lookTimer = setTimeout(saveCfg, 400); }
+// Одно окно настроек: слева разделы, справа содержимое.
+const TABS_CFG = [['Тема', ['Цвета']], ['Фон', ['Фон']], ['Шрифт', ['Шрифт и размеры']], ['Раскладка', ['Раскладка', 'Обложка']], ['Волна', ['Волна']], ['Элементы', ['Что показывать']], ['Клавиши'], ['Система'], ['Дополнительно', ['Свой CSS']]];
+const mk = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const button = (text, onclick) => mk('button', { type: 'button', className: 'pill', textContent: text, onclick });
+// Старые строки клавиш и системы переносим в свои разделы, обработчики остаются на них.
+const old = [...$('#cfg .ask').children], cut = old.indexOf($('#autoline')), footer = old.pop();
+const keysPage = old.slice(1, cut), sysPage = old.slice(cut);
+keysPage.push($('#defaults')); footer.hidden = true;
+const title = mk('h3', {}), nav = mk('nav', {}), body = mk('div', { className: 'body' });
+const panel = mk('div', { id: 'look', className: 'ask' }, nav,
+  mk('div', { className: 'page' }, mk('div', { className: 'head' }, title, mk('button', { type: 'button', className: 'x', textContent: '✕', title: 'Закрыть', onclick: () => $('#cfgclose').onclick() })), body), footer);
+$('#cfg').replaceChildren(panel);
+// Эти разделы всегда остаются в документе: их строки обновляются по сообщениям из Rust.
+const keysBox = mk('div', { className: 'field', hidden: true }, ...keysPage), sysBox = mk('div', { className: 'field', hidden: true }, ...sysPage);
+body.append(keysBox, sysBox);
+let tabName = 'Тема';
+function control(f) {
+  const [k, label, def, opt] = f;
+  let i;
+  if (k === 'css') i = mk('textarea', { rows: 9, value: U.css, onchange: () => setLook({ css: i.value }) });
+  else if (opt && !Array.isArray(opt)) {
+    const seg = mk('div', { className: 'seg' }, ...Object.entries(opt).map(([v, n]) => {
+      const x = mk('button', { type: 'button', textContent: n, className: U[k] === v ? 'on' : '', onclick: () => { setLook({ [k]: v }); paintLook(); } });
+      x.dataset.v = v; return x;
+    }));
+    seg.dataset.k = k;
+    return mk('div', { className: 'field' }, label, seg);
+  }
+  else if (typeof def === 'boolean') i = mk('input', { type: 'checkbox', checked: U[k], onchange: () => setLook({ [k]: i.checked }) });
+  else if (opt) i = mk('input', { type: 'range', min: opt[0], max: opt[1], value: U[k], oninput: () => { range(i); setLook({ [k]: +i.value }); } });
+  else i = mk('input', { type: def[0] === '#' ? 'color' : 'text', value: U[k], oninput: () => setLook({ [k]: i.value }) });
+  i.dataset.k = k; if (i.type === 'range') range(i);
+  return mk('label', { className: k === 'css' ? 'field' : 'line' }, label, i);
+}
+const range = i => i.style.setProperty('--f', (i.value - i.min) / (i.max - i.min) * 100 + '%');
+function fields(group) {
+  const from = LOOK.indexOf(group) + 1, out = [];
+  for (let i = from; Array.isArray(LOOK[i]); i++) out.push(control(LOOK[i]));
+  return out;
+}
+function paintLook() {
+  const scroll = body.scrollTop, [, groups] = TABS_CFG.find(t => t[0] === tabName);
+  title.textContent = tabName;
+  nav.replaceChildren(mk('b', { textContent: 'Настройки' }), ...TABS_CFG.map(([n]) => mk('button', { type: 'button', textContent: n, className: n === tabName ? 'on' : '', onclick: () => { if (capture) stopCapture(); tabName = n; paintLook(); body.scrollTop = 0; } })));
+  const kids = [];
+  if (tabName === 'Тема') kids.push(mk('div', { className: 'chips' }, ...Object.entries(PRESETS).map(([n, p]) => {
+    const b = button(n, () => { setLook({ ...Object.fromEntries(['accent','accent2','bg','panel','text','mut'].map(k => [k, DEF[k]])), ...p }); paintLook(); });
+    const dot = mk('i', {}); dot.style.background = p.accent || DEF.accent; b.prepend(dot); return b;
+  })));
+  for (const g of groups || []) { if (groups.length > 1) kids.push(mk('h4', { textContent: g })); kids.push(...fields(g)); }
+  if (tabName === 'Фон') {
+    const file = mk('input', { type: 'file', accept: 'image/*', onchange: async () => {
+      if (!file.files[0]) return;
+      const im = await createImageBitmap(file.files[0]), k = Math.min(1, 1600 / Math.max(im.width, im.height));
+      const c = mk('canvas', { width: im.width * k, height: im.height * k }); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      setLook({ image: c.toDataURL('image/jpeg', .8), bgmode: 'image' }); paintLook();
+    } });
+    kids.push(button('Выбрать картинку', () => file.click()));
+  }
+  keysBox.hidden = tabName !== 'Клавиши'; sysBox.hidden = tabName !== 'Система';
+  if (tabName === 'Дополнительно') kids.push(button('Экспорт / импорт темы', () => ask('Тема', 'Скопируйте строку или вставьте чужую.', JSON.stringify({ ...U, image: '' }), 'Применить', v => {
+    try {
+      const got = JSON.parse(v);
+      setLook(Object.fromEntries(Object.keys(DEF).filter(k => typeof got[k] === typeof DEF[k]).map(k => [k, got[k]]))); paintLook();
+    } catch (_) { toast('Это не похоже на тему'); }
+  })), button('Сбросить оформление (Ctrl+Shift+0)', resetLook));
+  body.replaceChildren(...kids, keysBox, sysBox); body.scrollTop = scroll;
+  $('#di').maxLength = 100000;
+}
+function resetLook() { setLook({ ...DEF, image: '' }); if (!$('#cfg').hidden) paintLook(); }
+window.addEventListener('keydown', e => { if (e.ctrlKey && e.shiftKey && e.code === 'Digit0') resetLook(); });
+$('#cfg').addEventListener('pointerdown', e => { if (e.target === $('#cfg')) $('#cfgclose').onclick(); });
+const openCfg = $('#gear').onclick;
+$('#gear').onclick = () => { openCfg(); paintLook(); };
+applyLook();
+
+applyVol(vol); applySeek(0); requestAnimationFrame(frame); render(false);
+ipc({ t: 'ready' });
+})();
+</script>
+</html>
