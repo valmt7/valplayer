@@ -1,0 +1,9 @@
+name: check
+on: [push, pull_request]
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node tests/parse.test.js
+      - run: cargo build --locked

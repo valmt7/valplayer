@@ -4,6 +4,7 @@
 mod discord;
 mod setup;
 mod update;
+mod tray;
 #[cfg(windows)]
 mod audio;
 
@@ -30,6 +31,7 @@ const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KH
 
 enum Ev {
     Update(Value),
+    Tray(String),
     Quit,
     Ui(String),
     Engine(String),
@@ -170,7 +172,7 @@ impl App {
                 }
                 let read = |name: &str| fs::read_to_string(self.dir.join(name)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
                 let auto = std::env::args().any(|a| a == "--autostart");
-                self.to_ui(&json!({"t": "session", "q": read("queue.json"), "y": read("years.json"), "ver": env!("CARGO_PKG_VERSION"), "s": read("session.json"), "auto": auto}));
+                self.to_ui(&json!({"t": "session", "q": read("queue.json"), "y": read("years.json"), "st": read("stats.json"), "ver": env!("CARGO_PKG_VERSION"), "s": read("session.json"), "auto": auto}));
                 self.to_engine("hello()");
             }
             "login" => {
@@ -203,6 +205,25 @@ impl App {
             "rate" => self.to_engine(&format!("rate({},{})", json!(m["id"].as_str().unwrap_or("")), json!(m["status"].as_str().unwrap_or("")))),
             "released" => self.to_engine(&format!("released({})", json!(m["id"].as_str().unwrap_or("")))),
             "lyrics" => self.to_engine(&format!("lyrics({})", json!(m["id"].as_str().unwrap_or("")))),
+            "stats" => {
+                let _ = fs::create_dir_all(&self.dir);
+                let _ = fs::write(self.dir.join("stats.json"), m["v"].to_string());
+            }
+            "mini" => {
+                use tao::dpi::LogicalSize;
+                let on = m["on"].as_bool().unwrap_or(false);
+                let (w, h, min_w, min_h) = if on { (380.0, 170.0, 380.0, 170.0) } else { (1180.0, 760.0, 820.0, 560.0) };
+                self.window.set_maximized(false);
+                self.window.set_min_inner_size(Some(LogicalSize::new(min_w, min_h)));
+                self.window.set_inner_size(LogicalSize::new(w, h));
+                self.window.set_always_on_top(on);
+            }
+            "log" => tray::log(&self.dir, m["text"].as_str().unwrap_or("")),
+            "getlog" => {
+                let text = fs::read_to_string(self.dir.join("log.txt")).unwrap_or_default();
+                let skip = text.lines().count().saturating_sub(100);
+                self.to_ui(&json!({"t": "log", "text": text.lines().skip(skip).collect::<Vec<_>>().join("\n")}));
+            }
             "years" => self.to_engine(&format!("years({})", m["ids"])),
             "session" => {
                 let _ = fs::create_dir_all(&self.dir);
@@ -390,6 +411,9 @@ fn main() {
     );
 
     let main_id = window.id();
+    let log_dir = dir.clone();
+    std::panic::set_hook(Box::new(move |info| tray::log(&log_dir, &format!("panic: {info}"))));
+    let icon = tray::create(event_loop.create_proxy());
     // Менеджер клавиш создаётся в потоке цикла событий: этого требуют Windows и macOS.
     let hotkeys = GlobalHotKeyManager::new().ok();
     // Mutex нужен, потому что обработчик обязан быть Sync, а proxy на Windows нет.
@@ -419,13 +443,25 @@ fn main() {
                 }
             }
             Event::UserEvent(Ev::Ui(text)) => {
-                if serde_json::from_str::<Value>(&text).is_ok_and(|m| m["t"] == "close") {
+                let m = serde_json::from_str::<Value>(&text).unwrap_or(Value::Null);
+                if m["t"] == "close" && m["tray"] == true && icon.is_some() {
+                    app.window.set_visible(false);
+                } else if m["t"] == "close" {
                     *flow = ControlFlow::Exit;
                 } else {
                     app.on_ui(&text);
                 }
             }
             Event::UserEvent(Ev::Engine(text)) => app.on_engine(&text),
+            Event::UserEvent(Ev::Tray(id)) => match id.as_str() {
+                "show" => {
+                    app.window.set_visible(true);
+                    app.window.set_minimized(false);
+                    app.window.set_focus();
+                }
+                "quit" => *flow = ControlFlow::Exit,
+                action => app.to_ui(&json!({"t": "hotkey", "action": action})),
+            },
             Event::UserEvent(Ev::Update(msg)) => app.to_ui(&msg),
             Event::UserEvent(Ev::Quit) => *flow = ControlFlow::Exit,
             Event::UserEvent(Ev::SiteOpened) => app.engine_window.set_visible(false),

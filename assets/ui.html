@@ -305,6 +305,14 @@ body.calm :is(.big.loading,.spin svg,.eq i,.qeq i,.skel i,#wave i,.cover.playing
 .lyrart{width:min(34%,360px);flex:none;align-self:center;display:flex;flex-direction:column;gap:8px;text-align:center;padding-bottom:30px}
 .lyrart img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:22px;box-shadow:0 30px 80px rgba(0,0,0,.6)}.lyrart b{font-size:22px}.lyrart span{color:var(--mut)}
 @media(max-width:760px){.lyrart{display:none}}
+#sheet{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:rgba(0,0,0,.45)}#sheet[hidden]{display:none}
+#sheet .ask{width:min(520px,92vw);max-height:76vh;overflow-y:auto}
+#sheet input{width:100%}.plist{display:flex;flex-direction:column}.plist button{flex:none;text-align:left;padding:9px 12px;border-radius:10px}.plist button:first-child,.plist button:hover{background:color-mix(in srgb,var(--red) 28%,transparent)}
+#unmini{display:none;position:fixed;right:6px;top:4px;z-index:40;color:var(--mut);font-size:18px}
+body.mini #unmini{display:block}
+body.mini main{display:block!important}body.mini .logo,body.mini #side,body.mini .lib,body.mini #qp,body.mini #lyrview,body.mini .win,body.mini .vol,body.mini .acting{display:none!important}
+body.mini .now{position:fixed;inset:0;padding:10px 14px!important;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr auto;grid-template-areas:none;gap:6px 12px}
+body.mini .now>*{grid-area:auto!important;margin:0}body.mini .now .cover{width:56px}body.mini .now>:not(.cover):not(.meta){grid-column:1/-1!important}
 </style>
 
 <div class="bg" id="bgA"></div><div class="bg" id="bgB"></div><div class="shade"></div>
@@ -391,7 +399,8 @@ let st = { pos: 0, dur: 0, at: 0, paused: true }, seen = false, vol = 0.8, drag 
 
 const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = (s / 3600) | 0, m = ((s % 3600) / 60) | 0, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
 let toastTimer;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.classList.remove('on'); t.textContent = ''; }, 6000); }
+function logErr(text) { ipc({ t: 'log', text: String(text) }); }
+function toast(msg) { if (/не удалось|не открыл|ошиб|ответил/i.test(msg)) logErr(msg); const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.classList.remove('on'); t.textContent = ''; }, 6000); }
 
 /* ---------- Список (виртуализация: в DOM только видимые строки) ---------- */
 const scroller = $('#scroll'), sizer = $('#sizer'), rows = new Map();
@@ -621,7 +630,7 @@ function onWave(m) {
   const score = t => (t.hits || 1) * 2 + Math.min((taste.get(who(t)) || []).length, 5) * .6 + Math.random() * 3 - (skips.get(who(t)) || 0) * 3;
   let add = m.tracks.filter(t => !wave.heard.has(t.id) && !known.has(t.id) && (skips.get(who(t)) || 0) < 2)
     .map(t => ({ t, v: score(t) })).sort((a, b) => b.v - a.v).map(x => x.t)
-    .filter(t => { const n = (count.get(who(t)) || 0) + 1; count.set(who(t), n); return n <= U.wartist; }).filter((_, i) => i < U.wcount);
+    .filter(t => { const n = (count.get(who(t)) || 0) + 1; count.set(who(t), n); return n <= U.wartist && !(cfg.ban || []).includes(who(t)); }).filter((_, i) => i < U.wcount);
   if (waveMode === 'mix') add = mixUp([...add, ...sampleLikes(liked().filter(t => !wave.heard.has(t.id)), Math.round(add.length * U.wliked / 100))]);
   add = spread(add, wave.list || []);
   if (!add.length) { waveNote = m.error ? 'Волна не загрузилась: ' + m.error : 'Новых треков пока не нашлось'; if (!wave.list) wave = null; else { wave.heard = new Set([...wave.heard].slice(-100)); waveWait = Date.now() - 17000; setLoading(false); } return; }
@@ -1034,7 +1043,7 @@ document.addEventListener('mousedown', e => {
   if (e.target.dataset.d) { e.preventDefault(); ipc({ t: 'resize', d: e.target.dataset.d }); }
   else if (e.target.hasAttribute('data-drag')) { e.preventDefault(); ipc({ t: e.detail === 2 ? 'max' : 'drag' }); }
 });
-$('#wmin').onclick = () => ipc({ t: 'min' }); $('#wmax').onclick = () => ipc({ t: 'max' }); $('#wclose').onclick = () => ipc({ t: 'close' });
+$('#wmin').onclick = () => ipc({ t: 'min' }); $('#wmax').onclick = () => ipc({ t: 'max' }); $('#wclose').onclick = () => ipc({ t: 'close', tray: U.tray });
 
 /* ---------- Плеер ---------- */
 const dates = new Map();
@@ -1214,8 +1223,10 @@ window.__valUi = m => {
     case 'wave': onWave(m); break;
     case 'session':
       appVer = m.ver || ''; for (const [k, v] of Object.entries(m.y || {})) years.set(k, v);
+      if (m.st && m.st.artists) stats = m.st;
       restore_(m); break;
     case 'year': gotYear(m); break;
+    case 'log': if (m.text) { copy(m.text); toast('Лог скопирован'); } else toast('Лог пуст'); break;
     case 'update': {
       if (m.failed) { toast('Не удалось обновить. Скачайте новую версию с GitHub'); break; }
       const box = $('#undo'), text = document.createElement('span'), yes = document.createElement('button'), no = document.createElement('button');
@@ -1297,7 +1308,7 @@ const LOOK = [
   'Волна', ['wh','Высота блока',168,[90,320]], ['lines','Линий',4,[0,4]], ['thick','Толщина',3,[1,8]], ['amp','Размах, %',100,[20,180]], ['speed','Скорость, %',100,[20,300]], ['blobs','Пятна',true], ['wcount','Новых треков за раз',30,[10,60]], ['wliked','Доля любимых к новым, %',50,[0,150]], ['wartist','Треков одного артиста',2,[1,5]],
   'Что показывать', ['logo','Логотип',true], ['wave','Блок волны',true], ['covers','Обложки в списках',true], ['dur','Длительность',true], ['rates','Лайки в списке и плеере',true], ['shuf','Кнопка «Вперемешку»',true], ['rep','Кнопка «Повтор»',true], ['anim','Анимации',true],
   'Эквалайзер', ['eqon','Включить',false], ['eqpre','Предусиление, дБ',0,[-12,6]], ['eq0','32 Гц, дБ',0,[-12,12]], ['eq1','64 Гц, дБ',0,[-12,12]], ['eq2','125 Гц, дБ',0,[-12,12]], ['eq3','250 Гц, дБ',0,[-12,12]], ['eq4','500 Гц, дБ',0,[-12,12]], ['eq5','1 кГц, дБ',0,[-12,12]], ['eq6','2 кГц, дБ',0,[-12,12]], ['eq7','4 кГц, дБ',0,[-12,12]], ['eq8','8 кГц, дБ',0,[-12,12]], ['eq9','16 кГц, дБ',0,[-12,12]],
-  'Свой CSS', ['css','','']
+  'Свой CSS', ['css','',''], ['autotint','Акцент из обложки',false], ['tray','Крестик сворачивает в трей',false]
 ];
 const PRESETS = { 'Вино': {}, 'Океан': {accent:'#1488e5',accent2:'#35c6ff',bg:'#02060b',panel:'#07182a',mut:'#8397a8'}, 'Лес': {accent:'#1fa35b',accent2:'#4be38f',bg:'#020704',panel:'#0a1c11',mut:'#86a090'}, 'Неон': {accent:'#b517ff',accent2:'#00f0ff',bg:'#07020d',panel:'#190828'}, 'Светлая': {accent:'#d9213a',accent2:'#b5142b',bg:'#f6f1f1',panel:'#ffffff',text:'#1c1214',mut:'#75676a'}, 'Графит': {accent:'#8a8a8a',accent2:'#cfcfcf',bg:'#0b0b0c',panel:'#1b1b1d',mut:'#8d8d92'} };
 const DEF = Object.fromEntries(LOOK.filter(Array.isArray).map(f => [f[0], f[2]]));
@@ -1399,7 +1410,8 @@ function paintLook() {
   if (tabName === 'О программе') kids.push(
     mk('div', { className: 'logo', textContent: 'valplayer', style: 'position:static;font-size:34px' }),
     mk('div', { textContent: 'Сделал valm' }), mk('div', { textContent: 'Версия ' + (appVer || '—') }),
-    button('Скопировать ссылку на GitHub', () => copy('https://github.com/valmt7/valplayer')));
+    button('Скопировать ссылку на GitHub', () => copy('https://github.com/valmt7/valplayer')),
+    button('Скопировать лог ошибок', () => ipc({ t: 'getlog' })));
   keysBox.hidden = tabName !== 'Клавиши'; sysBox.hidden = tabName !== 'Система';
   if (tabName === 'Дополнительно') kids.push(button('Экспорт / импорт темы', () => ask('Тема', 'Скопируйте строку или вставьте чужую.', JSON.stringify({ ...U, image: '' }), 'Применить', v => {
     try {
@@ -1418,6 +1430,112 @@ $('#gear').onclick = () => { openCfg(); paintLook(); };
 applyLook();
 
 applyVol(vol); applySeek(0); requestAnimationFrame(frame); render(false);
+/* ---------- Дополнения: цвет из обложки, таймер сна, статистика, мини-плеер, Ctrl+K ---------- */
+const node = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+// Акцент из обложки: самый насыщенный из средних по яркости пикселей.
+let tintFor = '';
+function tint() {
+  const src = U.autotint && cur && cur.cover;
+  if (!src) { if (tintFor) { tintFor = ''; document.documentElement.style.removeProperty('--red'); document.documentElement.style.removeProperty('--red2'); } return; }
+  if (src === tintFor) return;
+  tintFor = src;
+  const im = new Image(); im.crossOrigin = 'anonymous';
+  im.onload = () => {
+    try {
+      const g = node('canvas', { width: 24, height: 24 }).getContext('2d'); g.drawImage(im, 0, 0, 24, 24);
+      const d = g.getImageData(0, 0, 24, 24).data; let best = null, score = 30;
+      for (let i = 0; i < d.length; i += 4) {
+        const c = [d[i], d[i + 1], d[i + 2]], max = Math.max(...c), s = (max - Math.min(...c)) * (max < 240 ? 1 : .5);
+        if (s > score && max > 90) { score = s; best = c; }
+      }
+      if (tintFor !== src) return;
+      for (const [k, m] of [['--red', 1], ['--red2', 1.2]]) {
+        if (best) document.documentElement.style.setProperty(k, `rgb(${best.map(v => Math.min(255, v * m) | 0)})`);
+        else document.documentElement.style.removeProperty(k);
+      }
+    } catch (_) {}
+  };
+  im.src = src;
+}
+
+// Таймер сна.
+let sleepAt = 0, sleepTrack = '';
+function sleep(min) {
+  sleepAt = min > 0 ? Date.now() + min * 60000 : 0; sleepTrack = min < 0 && cur ? K(cur) : '';
+  toast(min > 0 ? 'Выключу через ' + min + ' мин' : min < 0 ? 'Остановлюсь после этого трека' : 'Таймер выключен');
+}
+
+// Статистика прослушивания.
+let stats = { sec: 0, artists: {}, tracks: {} }, heardKey = '', heardSec = 0, statsDirty = 0;
+setInterval(() => {
+  tint();
+  if (sleepAt && Date.now() >= sleepAt) { sleepAt = 0; if (playing) toggle(); }
+  if (sleepTrack && cur && K(cur) !== sleepTrack) { sleepTrack = ''; if (playing) toggle(); }
+  if (!cur || !playing || resume) return;
+  if (heardKey !== K(cur)) { heardKey = K(cur); heardSec = 0; }
+  stats.sec++; statsDirty++;
+  if (++heardSec === 30) {
+    const a = String(cur.artist || '—').split(/ • |, | & /)[0], t = cur.title + ' · ' + a;
+    stats.artists[a] = (stats.artists[a] || 0) + 1; stats.tracks[t] = (stats.tracks[t] || 0) + 1;
+  }
+  if (statsDirty >= 15) { statsDirty = 0; ipc({ t: 'stats', v: stats }); }
+}, 1000);
+
+const sheet = document.body.appendChild(node('div', { id: 'sheet', hidden: true }));
+const closeSheet = () => { sheet.hidden = true; };
+sheet.addEventListener('pointerdown', e => { if (e.target === sheet) closeSheet(); });
+function openSheet(...kids) { sheet.replaceChildren(node('div', { className: 'ask' }, ...kids)); sheet.hidden = false; }
+function showStats() {
+  const top = (title, map) => [node('h4', { textContent: title }), ...Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, 8)
+    .map(([n, c]) => node('div', { className: 'line' }, node('span', { textContent: n }), node('b', { textContent: c })))];
+  openSheet(node('h3', { textContent: 'Статистика' }), node('div', { textContent: 'Прослушано: ' + Math.floor(stats.sec / 3600) + ' ч ' + Math.floor(stats.sec / 60) % 60 + ' мин' }),
+    ...top('Артисты', stats.artists), ...top('Треки', stats.tracks));
+}
+
+let mini = false;
+function setMini(on) { mini = on; closeSheet(); if (on) { showLyrics(false); $('#cfg').hidden = true; } document.body.classList.toggle('mini', on); ipc({ t: 'mini', on }); }
+
+function banArtist() {
+  if (!cur) return;
+  const a = who(cur); cfg.ban = [...new Set([...(cfg.ban || []), a])]; saveCfg(); toast('В волне больше не будет: ' + a); advance(1, false);
+}
+
+// Командная палитра.
+function commands() {
+  return [['Моя волна', () => startWave()], ['Мини-плеер', () => setMini(true)], ['Статистика', showStats], ['Таймер сна', showSleep],
+    ['Не играть этого артиста в волне', banArtist], ['Очистить чёрный список артистов', () => { cfg.ban = []; saveCfg(); toast('Список очищен'); }],
+    ['Цвет из обложки: вкл/выкл', () => setLook({ autotint: !U.autotint })], ['Настройки', () => $('#gear').click()], ['Текст песни', () => showLyrics(true)],
+    ...Object.entries(PRESETS).map(([n, p]) => ['Тема: ' + n, () => setLook({ ...Object.fromEntries(['accent','accent2','bg','panel','text','mut'].map(k => [k, DEF[k]])), ...p, autotint: false })])];
+}
+function showSleep() {
+  openSheet(node('h3', { textContent: 'Таймер сна' }), ...[[15, '15 минут'], [30, '30 минут'], [60, '1 час'], [-1, 'После этого трека'], [0, 'Выключить таймер']]
+    .map(([m, n]) => node('button', { className: 'pill', textContent: n, onclick: () => { closeSheet(); sleep(m); } })));
+}
+function palette() {
+  const input = node('input', { placeholder: 'Команда или трек из лайков…' }), list = node('div', { className: 'plist' });
+  let found_ = [];
+  const paintList = () => {
+    const q = input.value.trim().toLowerCase();
+    found_ = [...commands().filter(([n]) => n.toLowerCase().includes(q)),
+      ...(q ? tracks.filter(t => (t.title + ' ' + t.artist).toLowerCase().includes(q)).slice(0, 8).map(t => [t.title + ' · ' + t.artist, () => start(t, tracks)]) : [])].slice(0, 12);
+    list.replaceChildren(...found_.map(([n, f]) => node('button', { textContent: n, onclick: () => { closeSheet(); f(); } })));
+  };
+  input.oninput = paintList;
+  input.onkeydown = e => { if (e.key === 'Enter' && found_[0]) { closeSheet(); found_[0][1](); } };
+  openSheet(input, list); paintList(); input.focus();
+}
+window.addEventListener('keydown', e => {
+  if (e.ctrlKey && e.code === 'KeyK') { e.preventDefault(); e.stopImmediatePropagation(); if (!mini) palette(); }
+  else if (!sheet.hidden && e.key === 'Escape') { e.stopImmediatePropagation(); closeSheet(); }
+}, true);
+sheet.addEventListener('keydown', e => e.stopPropagation());
+for (const [n, f] of [['Мини-плеер', () => setMini(true)], ['Статистика', showStats], ['Таймер сна', showSleep]])
+  $('#side').insertBefore(node('button', { textContent: n, onclick: f }), $('#newpl'));
+$('.now').addEventListener('pointerdown', e => { if (mini && !e.target.closest('button,.slider')) { e.preventDefault(); ipc({ t: 'drag' }); } });
+document.body.append(node('button', { id: 'unmini', textContent: '⤢', title: 'Развернуть', onclick: () => setMini(false) }));
+window.addEventListener('error', e => logErr(e.message + ' @' + e.lineno));
+window.addEventListener('unhandledrejection', e => logErr(e.reason));
 ipc({ t: 'ready' });
 })();
 </script>
