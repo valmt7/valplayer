@@ -72,3 +72,23 @@ pub fn apply(proxy: EventLoopProxy<Ev>) {
         let _ = proxy.send_event(if done { Ev::Quit } else { Ev::Update(json!({"t": "update", "failed": true})) });
     });
 }
+
+/// Проверка по кнопке в настройках: отвечает всегда.
+pub fn check_now(proxy: EventLoopProxy<Ev>) {
+    thread::spawn(move || {
+        let msg = match REPO.filter(|r| cfg!(windows) && !r.is_empty()) {
+            None => json!({"t": "update", "error": "Эта сборка без обновлений: соберите релиз через GitHub"}),
+            Some(repo) => match latest(repo) {
+                None => json!({"t": "update", "error": "Не удалось проверить обновления"}),
+                Some((tag, url)) if version(&tag) > version(env!("CARGO_PKG_VERSION")) => {
+                    if let Ok(mut u) = URL.lock() {
+                        *u = url;
+                    }
+                    json!({"t": "update", "version": tag})
+                }
+                Some(_) => json!({"t": "update", "error": "У вас последняя версия"}),
+            },
+        };
+        let _ = proxy.send_event(Ev::Update(msg));
+    });
+}

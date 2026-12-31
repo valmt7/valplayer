@@ -270,6 +270,7 @@ impl App {
             "wave" => self.to_engine(&format!("wave({},{})", m["seeds"], m["seq"].as_u64().unwrap_or(0))),
             "play" => self.to_engine(&format!("play({})", json!(m["id"].as_str().unwrap_or("")))),
             "eq" => self.to_engine(&format!("eq({})", m["v"])),
+            "check" => update::check_now(self.updater.clone()),
             "update" => update::apply(self.updater.clone()),
             "pause" => self.to_engine("pause()"),
             "resume" => self.to_engine("resume()"),

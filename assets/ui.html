@@ -313,6 +313,14 @@ body.mini #unmini{display:block}
 body.mini main{display:block!important}body.mini .logo,body.mini #side,body.mini .lib,body.mini #qp,body.mini #lyrview,body.mini .win,body.mini .vol,body.mini .acting{display:none!important}
 body.mini .now{position:fixed;inset:0;padding:10px 14px!important;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr auto;grid-template-areas:none;gap:6px 12px}
 body.mini .now>*{grid-area:auto!important;margin:0}body.mini .now .cover{width:56px}body.mini .now>:not(.cover):not(.meta){grid-column:1/-1!important}
+.row:not(.artist) .a,.qi .a{width:fit-content;max-width:100%;cursor:pointer;pointer-events:auto}.row:not(.artist) .a:hover,.qi .a:hover,#lby:hover{text-decoration:underline;color:var(--text)}#lby{cursor:pointer}
+#ahero{position:relative;flex:none;height:clamp(190px,34vh,300px);border-radius:20px;overflow:hidden;background:var(--wine);animation:swap .55s var(--ease)}#ahero[hidden]{display:none}
+#ahero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 30%}
+#ahero .info{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;padding:20px 24px;background:linear-gradient(transparent 10%,rgba(0,0,0,.82));color:#fff}
+#ahero h2{font-size:clamp(28px,4vw,46px);line-height:1.1}#ahero small{opacity:.8}
+#ahero p{font-size:13px;opacity:.75;max-width:70ch;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;cursor:pointer}#ahero p.full{-webkit-line-clamp:6;overflow-y:auto}
+#ahero .btns{display:flex;gap:8px}#ahero .pill{height:36px}
+#undo{z-index:31}
 </style>
 
 <div class="bg" id="bgA"></div><div class="bg" id="bgB"></div><div class="shade"></div>
@@ -489,6 +497,7 @@ $('#fwd').onclick = () => { if (!ahead.length) return; stack.push(snap()); resto
 const TABS = [['songs', 'Песни'], ['albums', 'Альбомы'], ['singles', 'Синглы'], ['playlists', 'Плейлисты'], ['related', 'Похожие']];
 const tabItems = key => !page ? [] : key === 'songs' ? page.tracks : page.cards.filter(c => c.group === key);
 function paintTabs() {
+  paintHero();
   const show = tab === 'yt' && page && page.artist;
   $('#ptabs').hidden = !show;
   if (!show) return;
@@ -503,10 +512,41 @@ for (const b of document.querySelectorAll('[data-kind]')) b.onclick = () => {
   document.querySelectorAll('[data-kind]').forEach(x => x.classList.toggle('on', x === b));
   search();
 };
-$('#artist').onclick = () => {
-  if (!cur) return;
-  showLyrics(false); setTab('yt'); queries.yt = $('#q').value = cur.artist.split(/ • |, | & /)[0];
-  document.querySelector('[data-kind=artists]').click();
+// Клик по имени исполнителя открывает его страницу.
+let goName = '';
+function goArtist(artist) {
+  const name = String(artist || '').split(/\s*(?:•|·|,|&| і | и | and |feat\.?)\s*/)[0].trim();
+  if (!name) return;
+  showLyrics(false); $('#cfg').hidden = true; setTab('yt'); queries.yt = $('#q').value = name;
+  document.querySelector('[data-kind=artists]').click(); goName = name.toLowerCase();
+}
+window.addEventListener('click', e => {
+  const el = e.target.closest('.row .a, .qi .a, #artist, #lby');
+  if (!el) return;
+  const holder = el.closest('.row, .qi'), t = holder ? holder.track : cur;
+  if (!t || !t.artist || t.browse) return;
+  e.stopPropagation(); e.preventDefault(); goArtist(t.artist);
+}, true);
+function paintHero() {
+  let box = $('#ahero');
+  if (!box) { box = document.createElement('div'); box.id = 'ahero'; $('#ptabs').before(box); }
+  const h = tab === 'yt' && page && page.artist && page.head;
+  box.hidden = !h;
+  if (!h) return;
+  const el = (tag, text, cls = '') => Object.assign(document.createElement(tag), { textContent: text, className: cls });
+  const img = el('img', ''), info = el('div', '', 'info'), about = el('p', h.about), row = el('div', '', 'btns');
+  img.alt = ''; img.onerror = () => img.remove(); if (h.banner) img.src = h.banner; else img.hidden = true; about.onclick = () => about.classList.toggle('full');
+  for (const [name, mix] of [['▶ Слушать', false], ['Вперемешку', true]]) {
+    const b = el('button', name, mix ? 'pill' : 'pill red');
+    b.onclick = () => {
+      const list = page.tracks.filter(t => t.id && !t.off);
+      if (!list.length) return;
+      if (mix !== shuffle) $('#shuf').click();
+      start(list[mix ? Math.floor(Math.random() * list.length) : 0], list);
+    };
+    row.append(b);
+  }
+  info.append(el('h2', h.title), el('small', h.subs), about, row); box.replaceChildren(img, info);
 }
 function setTab(t) {
   tab = t; $('#q').value = queries[t];
@@ -1049,7 +1089,7 @@ $('#wmin').onclick = () => ipc({ t: 'min' }); $('#wmax').onclick = () => ipc({ t
 const dates = new Map();
 function paintArtist() {
   const d = dates.get(cur.id);
-  yearText($('#artist'), cur, (cur.artist || '—') + (d ? ' · ' + d : ''));
+  yearText($('#artist'), d ? {} : cur, (cur.artist || '—') + (d ? ' · ' + d : ''));
 }
 let shown = 'A';
 function setCover(url) {
@@ -1210,10 +1250,12 @@ function restore_(m) {
 /* ---------- Сообщения от Rust ---------- */
 window.__valUi = m => {
   switch (m.t) {
-    case 'library':
+    case 'library': {
+      const sig = l => l.map(t => t.id + t.title).join(), had = tracks.length, same = had && sig(tracks) === sig(m.tracks || []);
       tracks = m.tracks || []; ratings.clear(); syncing = false; $('#sync').classList.remove('spin');
-      if (tab === 'likes') applyFilter(true); markCurrent(); paintRates();
-      break;
+      if (tab === 'likes' && !same) { if (had) refreshList(); else applyFilter(true); } else updateCount();
+      markCurrent(); paintRates();
+      break; }
     case 'auth':
       signed = !!m.loggedIn; $('#acc').hidden = signed; $('#accline').hidden = !signed; $('#sync').hidden = !signed;
       if (signed && !tracks.length) { syncing = true; $('#sync').classList.add('spin'); }
@@ -1228,6 +1270,7 @@ window.__valUi = m => {
     case 'year': gotYear(m); break;
     case 'log': if (m.text) { copy(m.text); toast('Лог скопирован'); } else toast('Лог пуст'); break;
     case 'update': {
+      if (m.error) { toast(m.error); break; }
       if (m.failed) { toast('Не удалось обновить. Скачайте новую версию с GitHub'); break; }
       const box = $('#undo'), text = document.createElement('span'), yes = document.createElement('button'), no = document.createElement('button');
       text.className = 'tx'; text.textContent = 'Вышла версия ' + m.version;
@@ -1260,6 +1303,10 @@ window.__valUi = m => {
     case 'results':
       if (m.seq !== seq) break;
       searching = false; found = m.items; if (tab === 'yt') applyFilter(true);
+      if (goName) {
+        const hit = m.items.find(x => x.browse && x.title.toLowerCase() === goName) || m.items.find(x => x.browse);
+        goName = ''; if (hit) openPage(hit.browse);
+      }
       if (m.error) toast('Поиск не удался: ' + m.error); break;
     case 'page':
       if (m.seq !== seq) break;
@@ -1411,6 +1458,7 @@ function paintLook() {
     mk('div', { className: 'logo', textContent: 'valplayer', style: 'position:static;font-size:34px' }),
     mk('div', { textContent: 'Сделал valm' }), mk('div', { textContent: 'Версия ' + (appVer || '—') }),
     button('Скопировать ссылку на GitHub', () => copy('https://github.com/valmt7/valplayer')),
+    button('Проверить обновления', () => { toast('Проверяю…'); ipc({ t: 'check' }); }),
     button('Скопировать лог ошибок', () => ipc({ t: 'getlog' })));
   keysBox.hidden = tabName !== 'Клавиши'; sysBox.hidden = tabName !== 'Система';
   if (tabName === 'Дополнительно') kids.push(button('Экспорт / импорт темы', () => ask('Тема', 'Скопируйте строку или вставьте чужую.', JSON.stringify({ ...U, image: '' }), 'Применить', v => {

@@ -173,7 +173,9 @@ function pageHead(root) {
     || findKey(root, 'musicDetailHeaderRenderer') || findKey(root, 'musicVisualHeaderRenderer') || {};
   const th = findKey(h.thumbnail, 'thumbnails') || [];
   const str = x => ((x && x.runs) || []).map(y => y.text).join('');
-  return { title: str(h.title), by: str(h.straplineTextOne), cover: th.length ? bigCover(th[th.length - 1].url) : '' };
+  const sub = findKey(h.subscriptionButton, 'subscriberCountText');
+  return { title: str(h.title), by: str(h.straplineTextOne), cover: th.length ? bigCover(th[th.length - 1].url) : '',
+    banner: th.length ? th[th.length - 1].url : '', subs: str(h.monthlyListenerCount) || str(sub), about: str(h.description) };
 }
 function lyricsId(root) { return (JSON.stringify(root).match(/"browseId":"(MPLY[\w-]+)"/) || [])[1] || ''; }
 function timedLines(root) {

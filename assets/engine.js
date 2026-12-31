@@ -152,7 +152,7 @@
         if (!t.artist) t.artist = head.by || head.title;
         if (!t.cover) { t.cover = head.cover; t.big = head.cover; }
       }
-      send({ t: 'page', seq, id, title: head.title, artist: id.startsWith('UC'), tracks, cards });
+      send({ t: 'page', seq, head, id, title: head.title, artist: id.startsWith('UC'), tracks, cards });
     } catch (e) { send({ t: 'page', seq, title: '', tracks: [], cards: [], error: String(e.message || e) }); }
   }
   // Свои и сохранённые плейлисты из библиотеки.
