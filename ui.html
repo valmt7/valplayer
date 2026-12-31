@@ -260,7 +260,8 @@ body:has(.now.playing-now) .qeq i{animation:eq .9s ease-in-out infinite}
 /* Экономия: без тяжёлых blur, а в фоне все анимации стоят */
 #wave i{filter:none;background:radial-gradient(closest-side,var(--red),transparent)}
 #wave i+i{background:radial-gradient(closest-side,#b0104a,transparent)}#wave i+i+i{background:radial-gradient(closest-side,#ff5a2e,transparent)}
-body.calm *,body.calm *::before,body.calm *::after{animation-play-state:paused!important}
+/* Без фокуса замораживаем только бесконечные анимации: появление списка и названий должно доиграть. */
+body.calm :is(.big.loading,.spin svg,.eq i,.qeq i,.skel i,#wave i,.cover.playing),body.calm #wave #wic::before,body.calm #wave #wic::after{animation-play-state:paused!important}
 /* Контролы панели оформления */
 #look{width:min(720px,94vw);height:min(560px,calc(100vh - 70px));display:grid;grid-template-columns:170px minmax(0,1fr);gap:0;padding:0;border-radius:20px;overflow:hidden;box-shadow:0 30px 90px rgba(0,0,0,.75)}
 #look nav{display:flex;flex-direction:column;gap:2px;padding:18px 10px;overflow-y:auto;background:rgba(0,0,0,.25)}
@@ -298,7 +299,6 @@ body.calm *,body.calm *::before,body.calm *::after{animation-play-state:paused!i
 #undo>i{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--red2);transform-origin:left}
 #undo.on>i{animation:drain 5s linear both}
 @keyframes drain{to{transform:scaleX(0)}}
-body.calm #undo>i{animation-play-state:running!important}
 </style>
 
 <div class="bg" id="bgA"></div><div class="bg" id="bgB"></div><div class="shade"></div>
@@ -335,7 +335,7 @@ body.calm #undo>i{animation-play-state:running!important}
    <button class="pill" id="sync" title="Обновить лайки" hidden><svg viewBox="0 0 24 24"><path d="M17.65 6.35A8 8 0 1 0 19.73 14h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></svg><span>Обновить</span></button>
    <button class="pill" id="acc">Войти</button><button class="pill" id="gear">Настройки</button>
   </div>
-  <div id="kinds" hidden><button data-kind="songs" class="on">Песни</button><button data-kind="artists">Артисты</button><button data-kind="playlists">Плейлисты</button></div>
+  <div id="kinds" hidden><button data-kind="songs" class="on">Песни</button><button data-kind="videos">Видео</button><button data-kind="artists">Артисты</button><button data-kind="playlists">Плейлисты</button></div>
   <div class="count" id="nav"><button class="arr" id="back" title="Назад"><svg viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg></button><button class="arr" id="fwd" title="Вперёд"><svg viewBox="0 0 24 24"><path d="M10 6 8.6 7.4l4.6 4.6-4.6 4.6L10 18l6-6z"/></svg></button><span id="count"></span></div>
   <div id="ptabs" hidden></div>
   <div class="scroller" id="scroll">
@@ -1172,7 +1172,7 @@ window.__valUi = m => {
       signed = !!m.loggedIn; $('#acc').hidden = signed; $('#accline').hidden = !signed; $('#sync').hidden = !signed;
       if (signed && !tracks.length) { syncing = true; $('#sync').classList.add('spin'); }
       if (signed) ipc({ t: 'playlists' }); else { wave = null; paintPlaylists([]); }
-      showEmpty(); if (resume && resume.auto) playResume(); break;
+      showEmpty(); sendEq(); if (resume && resume.auto) playResume(); break;
     case 'playlists': paintPlaylists(m.items); if (m.error) toast('Плейлисты не загрузились: ' + m.error); break;
     case 'wave': onWave(m); break;
     case 'session': restore_(m); break;
@@ -1246,6 +1246,7 @@ const LOOK = [
   'Обложка', ['shape','Форма','square',{square:'Квадрат',round:'Круг',vinyl:'Пластинка'}], ['csize','Размер',66,[44,110]],
   'Волна', ['wh','Высота блока',168,[90,320]], ['lines','Линий',4,[0,4]], ['thick','Толщина',3,[1,8]], ['amp','Размах, %',100,[20,180]], ['speed','Скорость, %',100,[20,300]], ['blobs','Пятна',true], ['wcount','Новых треков за раз',30,[10,60]], ['wliked','Доля любимых к новым, %',50,[0,150]], ['wartist','Треков одного артиста',2,[1,5]],
   'Что показывать', ['logo','Логотип',true], ['wave','Блок волны',true], ['covers','Обложки в списках',true], ['dur','Длительность',true], ['rates','Лайки в списке и плеере',true], ['shuf','Кнопка «Вперемешку»',true], ['rep','Кнопка «Повтор»',true], ['anim','Анимации',true],
+  'Эквалайзер', ['eqon','Включить',false], ['eqpre','Предусиление, дБ',0,[-12,6]], ['eq0','32 Гц, дБ',0,[-12,12]], ['eq1','64 Гц, дБ',0,[-12,12]], ['eq2','125 Гц, дБ',0,[-12,12]], ['eq3','250 Гц, дБ',0,[-12,12]], ['eq4','500 Гц, дБ',0,[-12,12]], ['eq5','1 кГц, дБ',0,[-12,12]], ['eq6','2 кГц, дБ',0,[-12,12]], ['eq7','4 кГц, дБ',0,[-12,12]], ['eq8','8 кГц, дБ',0,[-12,12]], ['eq9','16 кГц, дБ',0,[-12,12]],
   'Свой CSS', ['css','','']
 ];
 const PRESETS = { 'Вино': {}, 'Океан': {accent:'#1488e5',accent2:'#35c6ff',bg:'#02060b',panel:'#07182a',mut:'#8397a8'}, 'Лес': {accent:'#1fa35b',accent2:'#4be38f',bg:'#020704',panel:'#0a1c11',mut:'#86a090'}, 'Неон': {accent:'#b517ff',accent2:'#00f0ff',bg:'#07020d',panel:'#190828'}, 'Светлая': {accent:'#d9213a',accent2:'#b5142b',bg:'#f6f1f1',panel:'#ffffff',text:'#1c1214',mut:'#75676a'}, 'Графит': {accent:'#8a8a8a',accent2:'#cfcfcf',bg:'#0b0b0c',panel:'#1b1b1d',mut:'#8d8d92'} };
@@ -1275,10 +1276,12 @@ ${U.css}`;
   if (ROW !== U.row) { ROW = U.row; render(false); }
   waveDrawn = '';
 }
-function loadLook() { U = { ...DEF, image: '', ...cfg.ui }; applyLook(); }
-function setLook(patch) { Object.assign(U, patch); cfg.ui = { ...U }; applyLook(); clearTimeout(lookTimer); lookTimer = setTimeout(saveCfg, 400); }
+function loadLook() { U = { ...DEF, image: '', ...cfg.ui }; applyLook(); sendEq(); }
+const EQ_PRESETS = { 'Ровно': [0,0,0,0,0,0,0,0,0,0], 'Бас': [7,6,4,2,0,0,0,0,0,0], 'Вокал': [-3,-2,-1,1,3,4,3,2,0,-1], 'Рок': [4,3,2,0,-1,0,2,3,4,4], 'Электро': [5,4,1,0,-2,1,1,2,4,5], 'Верха': [0,0,0,0,0,1,2,4,5,6] };
+function sendEq() { ipc({ t: 'eq', v: { on: U.eqon, pre: U.eqpre, gains: EQ_PRESETS['Ровно'].map((_, i) => U['eq' + i]) } }); }
+function setLook(patch) { Object.assign(U, patch); cfg.ui = { ...U }; applyLook(); if (Object.keys(patch).some(k => k.startsWith('eq'))) sendEq(); clearTimeout(lookTimer); lookTimer = setTimeout(saveCfg, 400); }
 // Одно окно настроек: слева разделы, справа содержимое.
-const TABS_CFG = [['Тема', ['Цвета']], ['Фон', ['Фон']], ['Шрифт', ['Шрифт и размеры']], ['Раскладка', ['Раскладка', 'Обложка']], ['Волна', ['Волна']], ['Элементы', ['Что показывать']], ['Клавиши'], ['Система'], ['Дополнительно', ['Свой CSS']]];
+const TABS_CFG = [['Тема', ['Цвета']], ['Фон', ['Фон']], ['Шрифт', ['Шрифт и размеры']], ['Раскладка', ['Раскладка', 'Обложка']], ['Волна', ['Волна']], ['Эквалайзер', ['Эквалайзер']], ['Элементы', ['Что показывать']], ['Клавиши'], ['Система'], ['Дополнительно', ['Свой CSS']]];
 const mk = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const button = (text, onclick) => mk('button', { type: 'button', className: 'pill', textContent: text, onclick });
 // Старые строки клавиш и системы переносим в свои разделы, обработчики остаются на них.
@@ -1326,6 +1329,9 @@ function paintLook() {
     const b = button(n, () => { setLook({ ...Object.fromEntries(['accent','accent2','bg','panel','text','mut'].map(k => [k, DEF[k]])), ...p }); paintLook(); });
     const dot = mk('i', {}); dot.style.background = p.accent || DEF.accent; b.prepend(dot); return b;
   })));
+  if (tabName === 'Эквалайзер') kids.push(mk('div', { className: 'chips' }, ...Object.entries(EQ_PRESETS).map(([n, g]) => button(n, () => {
+    setLook({ eqon: true, eqpre: -Math.round(Math.max(0, ...g) / 2), ...Object.fromEntries(g.map((v, i) => ['eq' + i, v])) }); paintLook();
+  }))));
   for (const g of groups || []) { if (groups.length > 1) kids.push(mk('h4', { textContent: g })); kids.push(...fields(g)); }
   if (tabName === 'Фон') {
     const file = mk('input', { type: 'file', accept: 'image/*', onchange: async () => {

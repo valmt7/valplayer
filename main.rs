@@ -239,6 +239,7 @@ impl App {
             "act" => self.to_engine(&format!("act({})", m["a"])),
             "wave" => self.to_engine(&format!("wave({},{})", m["seeds"], m["seq"].as_u64().unwrap_or(0))),
             "play" => self.to_engine(&format!("play({})", json!(m["id"].as_str().unwrap_or("")))),
+            "eq" => self.to_engine(&format!("eq({})", m["v"])),
             "pause" => self.to_engine("pause()"),
             "resume" => self.to_engine("resume()"),
             "seek" => self.to_engine(&format!("seek({})", m["v"].as_f64().unwrap_or(0.0))),

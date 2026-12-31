@@ -117,13 +117,14 @@
 
   const FILTERS = {
     songs: 'EgWKAQIIAWoMEA4QChADEAQQCRAF',
+    videos: 'EgWKAQIQAWoMEA4QChADEAQQCRAF',
     artists: 'EgWKAQIgAWoMEA4QChADEAQQCRAF',
     playlists: 'Eg-KAQwIABAAGAAgACgBMABqChAEEAMQCRAFEAo%3D',
   };
   async function search(q, seq, kind) {
     try {
       const r = await post('search', { context: cfg('INNERTUBE_CONTEXT'), query: q, params: FILTERS[kind] });
-      send({ t: 'results', seq, items: kind === 'songs' ? parseTracks(r).filter(t => t.id) : parseCards(r) });
+      send({ t: 'results', seq, items: kind === 'songs' || kind === 'videos' ? parseTracks(r).filter(t => t.id) : parseCards(r) });
     } catch (e) { send({ t: 'results', seq, items: [], error: String(e.message || e) }); }
   }
   // Страница артиста, плейлиста или альбома.
@@ -255,7 +256,33 @@
     send({ t: 'lyrics', id, synced, plain });
   }
 
-  let lastAuth;
+  // Эквалайзер: звук <video> пропускаем через фильтры Web Audio.
+  const BANDS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+  const sources = new WeakMap();
+  let ac, pre, bands, eqSet = { on: false, pre: 0, gains: [] };
+  function applyEq() {
+    const v = video();
+    if (!v || (!ac && !eqSet.on)) return;
+    try {
+      if (!ac) {
+        ac = new AudioContext();
+        pre = ac.createGain();
+        bands = BANDS.map((freq, i) => {
+          const f = ac.createBiquadFilter();
+          f.type = i === 0 ? 'lowshelf' : i === BANDS.length - 1 ? 'highshelf' : 'peaking';
+          f.frequency.value = freq; f.Q.value = 1.1;
+          return f;
+        });
+        bands.reduce((a, b) => (a.connect(b), b), pre).connect(ac.destination);
+      }
+      if (ac.state !== 'running') { ac.resume(); return; } // не уводим звук в спящий контекст
+      if (!sources.has(v)) { const s = ac.createMediaElementSource(v); s.connect(pre); sources.set(v, s); }
+      pre.gain.value = eqSet.on ? Math.pow(10, eqSet.pre / 20) : 1;
+      bands.forEach((f, i) => { f.gain.value = eqSet.on ? eqSet.gains[i] || 0 : 0; });
+    } catch (_) {}
+  }
+
+  let lastAuth, tinyFor = '';
   function reportAuth() {
     if (!cfg('INNERTUBE_API_KEY')) return;
     const v = cfg('LOGGED_IN') === true;
@@ -269,7 +296,9 @@
     try { id = (p && p.getVideoData && p.getVideoData().video_id) || ''; } catch (_) {}
     watch();
     // Картинку никто не видит: берём самое низкое качество видео, чтобы не грузить процессор.
-    try { if (p.getPlaybackQuality() !== 'tiny') p.setPlaybackQualityRange('tiny', 'tiny'); } catch (_) {}
+    // Только один раз на ролик: у видео повторная смена качества перезапускает поток с нуля.
+    try { if (id && id !== tinyFor) { tinyFor = id; p.setPlaybackQualityRange('tiny', 'tiny'); } } catch (_) {}
+    applyEq();
     const [pos, dur] = times();
     send({ t: 'state', ad: isAd(), id, pos, dur, paused: v.paused });
   }
@@ -283,6 +312,7 @@
 
   window.__val = {
     hello() { lastAuth = undefined; send({ t: 'engine', host: location.hostname }); reportAuth(); },
+    eq(x) { eqSet = x; applyEq(); },
     library, search, browse, rate, lyrics, released, act, playlists, wave,
     play(id) {
       prev = curId(); want = real = id; armed = fired = false; since = Date.now();
