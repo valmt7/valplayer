@@ -338,7 +338,7 @@ fn main() {
     let event_loop = EventLoopBuilder::<Ev>::with_user_event().build();
     let dir = data_dir();
     #[cfg(windows)]
-    audio::brand(dir.clone());
+    audio::brand();
 
     let builder = WindowBuilder::new()
         .with_title("valplayer")

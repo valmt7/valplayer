@@ -1,6 +1,6 @@
 //! Звук играет дочерний процесс WebView2, и микшер Windows не знает, что это valplayer.
 //! Поэтому сами задаём имя и иконку аудиосессиям наших дочерних процессов.
-use std::{collections::HashSet, path::PathBuf, thread, time::Duration};
+use std::{collections::HashSet, thread, time::Duration};
 use windows::core::{Interface, HSTRING};
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::Media::Audio::*;
@@ -56,12 +56,11 @@ fn apply(icon: &HSTRING) -> windows::core::Result<()> {
     Ok(())
 }
 
-pub fn brand(dir: PathBuf) {
+pub fn brand() {
     thread::spawn(move || {
-        let icon = dir.join("icon.ico");
-        let _ = std::fs::create_dir_all(&dir);
-        let _ = std::fs::write(&icon, include_bytes!("../assets/icon.ico"));
-        let icon = HSTRING::from(icon.as_os_str());
+        // Микшер ждёт ссылку «файл,номер значка»: берём значок, вшитый в наш exe.
+        let Ok(exe) = std::env::current_exe() else { return };
+        let icon = HSTRING::from(format!("{},0", exe.display()));
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
