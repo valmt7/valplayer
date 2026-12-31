@@ -299,6 +299,12 @@ body.calm :is(.big.loading,.spin svg,.eq i,.qeq i,.skel i,#wave i,.cover.playing
 #undo>i{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--red2);transform-origin:left}
 #undo.on>i{animation:drain 5s linear both}
 @keyframes drain{to{transform:scaleX(0)}}
+#lyrview{position:fixed;z-index:6;display:flex;gap:40px;padding:22px 28px 0;background:color-mix(in srgb,var(--bg) 88%,var(--red));border:1px solid color-mix(in srgb,var(--red) 30%,transparent);box-shadow:0 0 70px rgba(0,0,0,.7);visibility:hidden;opacity:0;transition:transform .55s var(--ease),opacity .3s,visibility 0s .55s}
+#lyrview.open{visibility:visible;opacity:1;transform:none!important;transition:transform .55s var(--ease),opacity .3s}
+.lyrmain{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+.lyrart{width:min(34%,360px);flex:none;align-self:center;display:flex;flex-direction:column;gap:8px;text-align:center;padding-bottom:30px}
+.lyrart img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:22px;box-shadow:0 30px 80px rgba(0,0,0,.6)}.lyrart b{font-size:22px}.lyrart span{color:var(--mut)}
+@media(max-width:760px){.lyrart{display:none}}
 </style>
 
 <div class="bg" id="bgA"></div><div class="bg" id="bgB"></div><div class="shade"></div>
@@ -344,12 +350,15 @@ body.calm :is(.big.loading,.spin svg,.eq i,.qeq i,.skel i,#wave i,.cover.playing
    <div class="empty" id="empty"><div class="card"><h3 id="eh">Войдите в YouTube Music</h3><p id="ep">Откроется окно входа Google. Лайки загрузятся сами и будут храниться на компьютере.</p><button class="pill red" id="login">Войти через Google</button></div></div>
   </div>
   </div>
-  <div id="lyrview" style="display:none">
-   <div class="lyrhead"><span id="lyrsrc"></span><span class="sync" id="sync2" style="margin-left:auto"><button id="early" title="Подсветка опаздывает">Раньше</button><span id="off">0 с</span><button id="later" title="Подсветка спешит">Позже</button></span><button class="pill" id="lyrclose">К списку</button></div>
-   <div class="lyr" id="lyr"></div>
-  </div>
  </section>
 </main>
+  <div id="lyrview">
+   <div class="lyrart"><img id="lart" alt=""><b id="lname"></b><span id="lby"></span></div>
+   <div class="lyrmain">
+   <div class="lyrhead"><span id="lyrsrc"></span><span class="sync" id="sync2" style="margin-left:auto"><button id="early" title="Подсветка опаздывает">Раньше</button><span id="off">0 с</span><button id="later" title="Подсветка спешит">Позже</button></span><button class="pill" id="lyrclose">✕</button></div>
+   <div class="lyr" id="lyr"></div>
+  </div>
+  </div>
 <div class="toast" id="toast" role="status"></div>
 <div id="undo" role="status"></div>
 <aside id="qp" hidden><h3>Очередь<span id="qn"></span></h3><div id="qlist"></div></aside>
@@ -397,7 +406,7 @@ function mkRow(t, i) {
   el.innerHTML = '<div class="ri"><button class="hit"></button><img alt="" loading="lazy" decoding="async"><div><div class="t"></div><div class="a"></div></div><div class="acts"><button class="ib rate" data-r="LIKE" title="Нравится">' + SVG_UP + '</button><button class="ib rate" data-r="DISLIKE" title="Не нравится">' + SVG_DOWN + '</button></div><div class="d"></div><div class="eq"><i></i><i></i><i></i></div></div>';
   const q = c => el.querySelector(c), img = q('img');
   img.onerror = () => { img.style.visibility = 'hidden'; }; if (t.cover) img.src = t.cover;
-  q('.t').textContent = t.head || t.title; q('.a').textContent = t.head ? '' : t.artist || '—';
+  q('.t').textContent = t.head || t.title; yearText(q('.a'), t.head ? {} : t, t.head ? '' : t.artist || '—');
   q('.d').textContent = t.off ? 'нет' : (t.dur ? fmt(t.dur) : '');
   q('.hit').setAttribute('aria-label', t.title);
   q('.hit').onclick = () => t.browse ? openPage(t.browse) : start(t, view.filter(x => x.id && !x.off));
@@ -713,7 +722,7 @@ function paintQueue() {
     const el = tag => document.createElement(tag);
     const row = el('div'), b = el('button'), img = el('img'), tx = el('span'), n = el('b'), a = el('small');
     const now = cur && t.id === cur.id;
-    row.className = 'qi' + (now ? ' now1' : ''); row.track = t; n.textContent = t.title; a.textContent = t.artist || '—';
+    row.className = 'qi' + (now ? ' now1' : ''); row.track = t; n.textContent = t.title; yearText(a, t, t.artist || '—');
     img.alt = ''; img.loading = 'lazy'; img.onerror = () => { img.style.visibility = 'hidden'; }; if (t.cover) img.src = t.cover;
     tx.className = 'tx'; tx.append(n, a); b.append(img, tx); b.onclick = () => start(t, queue); row.append(b);
     if (now) { const eq = el('span'); eq.className = 'qeq'; eq.append(el('i'), el('i'), el('i')); b.append(eq); }
@@ -950,10 +959,15 @@ function karaoke() {
 for (const ev of ['wheel', 'pointerdown']) box.addEventListener(ev, () => { scrolledAt = Date.now(); }, { passive: true });
 function showLyrics(on) {
   lyrOpen = on; $('#lyrbtn').classList.toggle('on', on);
-  $('#browse').style.display = on ? 'none' : 'contents';
-  $('#lyrview').style.display = on ? 'contents' : 'none';
+  $('#lyrview').classList.toggle('open', on); paintArt();
   if (on) loadLyrics(); else paint();
 }
+function paintArt() {
+  if (!cur) return;
+  const img = $('#lart'); if (cur.cover && img.getAttribute('src') !== cur.cover) img.src = cur.cover;
+  $('#lname').textContent = cur.title; yearText($('#lby'), cur, cur.artist || '—');
+}
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && lyrOpen) showLyrics(false); });
 $('#lyrbtn').onclick = () => showLyrics(!lyrOpen); $('#lyrclose').onclick = () => showLyrics(false);
 
 /* ---------- Настройки и клавиши ---------- */
@@ -1026,7 +1040,7 @@ $('#wmin').onclick = () => ipc({ t: 'min' }); $('#wmax').onclick = () => ipc({ t
 const dates = new Map();
 function paintArtist() {
   const d = dates.get(cur.id);
-  $('#artist').textContent = (cur.artist || '—') + (d ? ' · ' + d : '');
+  yearText($('#artist'), cur, (cur.artist || '—') + (d ? ' · ' + d : ''));
 }
 let shown = 'A';
 function setCover(url) {
@@ -1042,6 +1056,7 @@ function setCover(url) {
   im.src = url;
 }
 function setNow(t) {
+  setTimeout(paintArt);
   for (const id of ['title', 'artist']) { const e = $('#' + id); e.classList.remove('swap'); void e.offsetWidth; e.classList.add('swap'); }
   $('#title').textContent = t.title; paintArtist(); if (!dates.has(t.id)) ipc({ t: 'released', id: t.id }); $('#td').textContent = fmt(t.dur);
   document.title = t.title + ' · valplayer'; setCover(t.big || t.cover || ''); paintRates(); loadLyrics();
@@ -1135,13 +1150,35 @@ setInterval(() => {
   if (stuck >= 3) { stuck = 0; advance(1, true); }
 }, 500);
 
+/* ---------- Год выхода ---------- */
+const years = new Map(), asked = new Set();
+let wanted = [], yearsDirty = false;
+function yearText(el, t, base) {
+  const ok = t.id && t.id.length === 11;
+  el.dataset.yid = ok ? t.id : ''; el.dataset.base = base;
+  const y = ok && years.get(t.id);
+  const text = y ? base + ' · ' + y : base;
+  if (el.textContent !== text) el.textContent = text;
+  if (ok && !years.has(t.id) && !asked.has(t.id)) wanted.push(t.id);
+}
+setInterval(() => { // копим видимые строки и спрашиваем пачкой
+  if (!wanted.length) return;
+  const ids = [...new Set(wanted)].slice(-40); wanted = []; ids.forEach(i => asked.add(i)); ipc({ t: 'years', ids });
+}, 400);
+function gotYear(m) {
+  years.set(m.id, m.y); yearsDirty = true;
+  document.querySelectorAll('[data-yid="' + CSS.escape(m.id) + '"]').forEach(e => { e.textContent = m.y ? e.dataset.base + ' · ' + m.y : e.dataset.base; });
+}
+
 /* ---------- Запоминаем очередь и место в треке ---------- */
+let appVer = '';
 let resume = null, seekAt = 0, savedQ = '';
 function playResume() { const { pos } = resume; start(cur, queue, true); seekAt = pos; }
 function saveSession() {
   if (!cur) return;
   const from = Math.max(0, curIdx() - 100), q = queue.slice(from, from + 1000), sig = q.map(K).join();
-  ipc({ t: 'session', s: { cur: K(cur), id: cur.id, pos: resume ? resume.pos : done ? 0 : curPos(), vol, shuffle, repeat, waveMode, wave: waveOn() }, q: sig !== savedQ ? q : null });
+  ipc({ t: 'session', s: { cur: K(cur), id: cur.id, pos: resume ? resume.pos : done ? 0 : curPos(), vol, shuffle, repeat, waveMode, wave: waveOn() }, q: sig !== savedQ ? q : null, y: yearsDirty ? Object.fromEntries(years) : null });
+  yearsDirty = false;
   savedQ = sig;
 }
 setInterval(saveSession, 3000);
@@ -1175,7 +1212,10 @@ window.__valUi = m => {
       showEmpty(); sendEq(); if (resume && resume.auto) playResume(); break;
     case 'playlists': paintPlaylists(m.items); if (m.error) toast('Плейлисты не загрузились: ' + m.error); break;
     case 'wave': onWave(m); break;
-    case 'session': restore_(m); break;
+    case 'session':
+      appVer = m.ver || ''; for (const [k, v] of Object.entries(m.y || {})) years.set(k, v);
+      restore_(m); break;
+    case 'year': gotYear(m); break;
     case 'update': {
       if (m.failed) { toast('Не удалось обновить. Скачайте новую версию с GitHub'); break; }
       const box = $('#undo'), text = document.createElement('span'), yes = document.createElement('button'), no = document.createElement('button');
@@ -1252,7 +1292,7 @@ const LOOK = [
   'Цвета', ['accent','Акцент','#e5112b'], ['accent2','Второй акцент','#ff3b4e'], ['bg','Фон','#050102'], ['panel','Панели и меню','#1c060b'], ['text','Текст','#f6ecec'], ['mut','Приглушённый текст','#9c8387'],
   'Фон', ['bgmode','Что на фоне','cover',{cover:'Обложка',image:'Своя картинка',none:'Ничего'}], ['bgop','Яркость фона, %',38,[0,100]], ['bgblur','Размытие',16,[0,40]],
   'Шрифт и размеры', ['font','Шрифт (название из системы)','Segoe UI'], ['fsize','Текст',14,[11,18]], ['tsize','Название трека',15,[12,24]], ['lsize','Текст песни',32,[18,60]], ['row','Высота строки',64,[52,96]], ['radius','Скругление',14,[0,28]],
-  'Раскладка', ['player','Плеер','bottom',{bottom:'Снизу',top:'Сверху'}], ['side','Боковая панель','left',{left:'Слева',right:'Справа',none:'Скрыта'}], ['sidew','Ширина панели',230,[160,340]], ['barh','Высота плеера',98,[84,150]],
+  'Раскладка', ['lpos','Текст песни выезжает','full',{full:'Снизу, на весь экран',right:'Справа',left:'Слева'}], ['player','Плеер','bottom',{bottom:'Снизу',top:'Сверху'}], ['side','Боковая панель','left',{left:'Слева',right:'Справа',none:'Скрыта'}], ['sidew','Ширина панели',230,[160,340]], ['barh','Высота плеера',98,[84,150]],
   'Обложка', ['shape','Форма','square',{square:'Квадрат',round:'Круг',vinyl:'Пластинка'}], ['csize','Размер',66,[44,110]],
   'Волна', ['wh','Высота блока',168,[90,320]], ['lines','Линий',4,[0,4]], ['thick','Толщина',3,[1,8]], ['amp','Размах, %',100,[20,180]], ['speed','Скорость, %',100,[20,300]], ['blobs','Пятна',true], ['wcount','Новых треков за раз',30,[10,60]], ['wliked','Доля любимых к новым, %',50,[0,150]], ['wartist','Треков одного артиста',2,[1,5]],
   'Что показывать', ['logo','Логотип',true], ['wave','Блок волны',true], ['covers','Обложки в списках',true], ['dur','Длительность',true], ['rates','Лайки в списке и плеере',true], ['shuf','Кнопка «Вперемешку»',true], ['rep','Кнопка «Повтор»',true], ['anim','Анимации',true],
@@ -1269,7 +1309,11 @@ function applyLook() {
   const sw = none ? '0px' : U.sidew + 'px', cols = right ? 'minmax(0,1fr) ' + sw : sw + ' minmax(0,1fr)';
   const h = U.barh + (top ? 30 : 0), r = top ? 2 : 1;
   const font = '"' + String(U.font).replace(/["\\;{}<]/g, '') + '",system-ui,sans-serif';
-  style.textContent = `:root{--red:${U.accent};--red2:${U.accent2};--bg:${U.bg};--wine:${U.panel};--text:${U.text};--mut:${U.mut}}
+  const lp = top ? 'top:' + h + 'px;bottom:0' : 'top:36px;bottom:' + h + 'px';
+  const lyr = U.lpos === 'full' ? '#lyrview{left:0;right:0;transform:translateY(100%);border-radius:26px 26px 0 0}'
+    : '#lyrview{width:min(440px,94vw);' + U.lpos + ':0;transform:translateX(' + (U.lpos === 'left' ? '-' : '') + '105%)}.lyrart{display:none}';
+  style.textContent = `#lyrview{${lp}}${lyr}
+:root{--red:${U.accent};--red2:${U.accent2};--bg:${U.bg};--wine:${U.panel};--text:${U.text};--mut:${U.mut}}
 html,body{font-size:${U.fsize}px;font-family:${font}}.title,.logo,.card h3{font-family:${font}}
 main{grid-template-columns:${cols}!important;grid-template-rows:${top ? h + 'px minmax(0,1fr)' : 'minmax(0,1fr) ' + h + 'px'}}
 #side{grid-area:${r}/${right ? 2 : 1}}.lib{grid-area:${r}/${right ? 1 : 2}}.now{grid-area:${3 - r}/1/${4 - r}/3${top ? ';padding-top:34px;border-top:0' : ''}}
@@ -1291,7 +1335,7 @@ const EQ_PRESETS = { 'Ровно': [0,0,0,0,0,0,0,0,0,0], 'Бас': [7,6,4,2,0,0
 function sendEq() { ipc({ t: 'eq', v: { on: U.eqon, pre: U.eqpre, gains: EQ_PRESETS['Ровно'].map((_, i) => U['eq' + i]) } }); }
 function setLook(patch) { Object.assign(U, patch); cfg.ui = { ...U }; applyLook(); if (Object.keys(patch).some(k => k.startsWith('eq'))) sendEq(); clearTimeout(lookTimer); lookTimer = setTimeout(saveCfg, 400); }
 // Одно окно настроек: слева разделы, справа содержимое.
-const TABS_CFG = [['Тема', ['Цвета']], ['Фон', ['Фон']], ['Шрифт', ['Шрифт и размеры']], ['Раскладка', ['Раскладка', 'Обложка']], ['Волна', ['Волна']], ['Эквалайзер', ['Эквалайзер']], ['Элементы', ['Что показывать']], ['Клавиши'], ['Система'], ['Дополнительно', ['Свой CSS']]];
+const TABS_CFG = [['Тема', ['Цвета']], ['Фон', ['Фон']], ['Шрифт', ['Шрифт и размеры']], ['Раскладка', ['Раскладка', 'Обложка']], ['Волна', ['Волна']], ['Эквалайзер', ['Эквалайзер']], ['Элементы', ['Что показывать']], ['Клавиши'], ['Система'], ['О программе'], ['Дополнительно', ['Свой CSS']]];
 const mk = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const button = (text, onclick) => mk('button', { type: 'button', className: 'pill', textContent: text, onclick });
 // Старые строки клавиш и системы переносим в свои разделы, обработчики остаются на них.
@@ -1352,6 +1396,10 @@ function paintLook() {
     } });
     kids.push(button('Выбрать картинку', () => file.click()));
   }
+  if (tabName === 'О программе') kids.push(
+    mk('div', { className: 'logo', textContent: 'valplayer', style: 'position:static;font-size:34px' }),
+    mk('div', { textContent: 'Сделал valm' }), mk('div', { textContent: 'Версия ' + (appVer || '—') }),
+    button('Скопировать ссылку на GitHub', () => copy('https://github.com/valmt7/valplayer')));
   keysBox.hidden = tabName !== 'Клавиши'; sysBox.hidden = tabName !== 'Система';
   if (tabName === 'Дополнительно') kids.push(button('Экспорт / импорт темы', () => ask('Тема', 'Скопируйте строку или вставьте чужую.', JSON.stringify({ ...U, image: '' }), 'Применить', v => {
     try {

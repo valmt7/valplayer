@@ -310,7 +310,25 @@
     if (b) b.click();
   }, 5000);
 
+  // Год выхода: из описания ролика («℗ 2019»), иначе из даты публикации.
+  const yearQueue = [];
+  let yearJobs = 0;
+  async function yearWorker() {
+    yearJobs++;
+    while (yearQueue.length) {
+      const id = yearQueue.pop(); // свежие запросы (видимые строки) первыми
+      try {
+        const r = await post('player', { context: cfg('INNERTUBE_CONTEXT'), videoId: id });
+        const m = (r.microformat && r.microformat.microformatDataRenderer) || {};
+        const d = ((r.videoDetails && r.videoDetails.shortDescription) || '') + '\n' + (m.description || '');
+        const hit = d.match(/(?:℗|Released on:)\s*((?:19|20)\d\d)/);
+        send({ t: 'year', id, y: hit ? hit[1] : String(m.publishDate || m.uploadDate || '').slice(0, 4) });
+      } catch (_) {}
+    }
+    yearJobs--;
+  }
   window.__val = {
+    years(ids) { yearQueue.push(...ids); while (yearJobs < 3 && yearQueue.length) yearWorker(); },
     hello() { lastAuth = undefined; send({ t: 'engine', host: location.hostname }); reportAuth(); },
     eq(x) { eqSet = x; applyEq(); },
     library, search, browse, rate, lyrics, released, act, playlists, wave,

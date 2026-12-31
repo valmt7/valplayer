@@ -170,7 +170,7 @@ impl App {
                 }
                 let read = |name: &str| fs::read_to_string(self.dir.join(name)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
                 let auto = std::env::args().any(|a| a == "--autostart");
-                self.to_ui(&json!({"t": "session", "q": read("queue.json"), "s": read("session.json"), "auto": auto}));
+                self.to_ui(&json!({"t": "session", "q": read("queue.json"), "y": read("years.json"), "ver": env!("CARGO_PKG_VERSION"), "s": read("session.json"), "auto": auto}));
                 self.to_engine("hello()");
             }
             "login" => {
@@ -203,7 +203,12 @@ impl App {
             "rate" => self.to_engine(&format!("rate({},{})", json!(m["id"].as_str().unwrap_or("")), json!(m["status"].as_str().unwrap_or("")))),
             "released" => self.to_engine(&format!("released({})", json!(m["id"].as_str().unwrap_or("")))),
             "lyrics" => self.to_engine(&format!("lyrics({})", json!(m["id"].as_str().unwrap_or("")))),
+            "years" => self.to_engine(&format!("years({})", m["ids"])),
             "session" => {
+                let _ = fs::create_dir_all(&self.dir);
+                if m["y"].is_object() {
+                    let _ = fs::write(self.dir.join("years.json"), m["y"].to_string());
+                }
                 let _ = fs::create_dir_all(&self.dir);
                 let _ = fs::write(self.dir.join("session.json"), m["s"].to_string());
                 if m["q"].is_array() {
